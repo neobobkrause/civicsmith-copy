@@ -7,14 +7,13 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasWord, word } from "../../../src/setup-words/index.mjs";
+import { readWordsReads } from "../../../src/setup-words/build.mjs";
 import { WORD_KEYS, say, rowWord, keysRead } from "../../../src/case-import/words.mjs";
 import { CASE_IMPORT_CHECKS, STATEMENT, SOURCE_BAR, SOURCE_LENS, OWN_LENS, NO_OWN_BAR, LENS_LIMIT, LENS_UNDETERMINED,
          LENS_NOT_REWEIGHED, NOT_ACCEPTED_WHY, SOURCE_CALCULATION, GROUP_FIELDS_LABEL, GROUP_FIELDS_NONE, NO_MOVE_SEEN } from "../../../src/case-import/index.mjs";
 import { seeded, imp, caseFile, V, bytes, F1, F2, F3 } from "./fixture.mjs";
 /** @import { ImportAnswer, Imported } from "../../../src/case-import/index.mjs" */
 
-/** @param {unknown} v @returns {v is Readonly<Record<string, unknown>>} */
-const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 /** @param {unknown} v @returns {v is unknown[]} */
 const isList = (v) => Array.isArray(v);
 /** A value the test reads a member of: present, else the test fails.
@@ -22,15 +21,12 @@ const isList = (v) => Array.isArray(v);
 const must = (v) => { assert.ok(v !== null && v !== undefined); return v; };
 /** An edition imported now, with its recreation, else the test fails. @param {ImportAnswer} r @returns {Imported} */
 const fresh = (r) => { if (r.ok !== true || r.existed !== false) assert.fail(JSON.stringify(r)); return r; };
-/** The owner's list's reads for case-import, as the file states them. @param {unknown} doc @returns {unknown[]} */
-const readsOf = (doc) => {
-  assert.ok(isObj(doc) && isObj(doc.modules));
-  const m = doc.modules["case-import"];
-  assert.ok(isObj(m) && isList(m.reads));
+/** The owner's list's reads for case-import, through setup-words' reader of `words-reads.json`. */
+const READS = (() => {
+  const m = readWordsReads().modules["case-import"];
+  assert.ok(m, "words-reads.json holds case-import");
   return m.reads;
-};
-
-const READS = readsOf(JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words-reads.json", import.meta.url), "utf8")));
+})();
 
 test("R14 R4 R19 R21 (plan rule 6): the module's keys are the owner's declared list for case-import, every one held by the word list", () => {
   /* the owner's list, which names R25's `caseimport.stake.unreadable` among its reads (K3727, DEC-323) */
