@@ -258,9 +258,9 @@ import { localize } from "../setup-words/index.mjs";
  * @property {string[]} [doors] R17
  * @property {number | null} [edition] R17
  * @property {number[]} [comments] R17
- * @property [title] R24
- * @property [last_changed] R24
- * @property [session] R27
+ * @property {string | null} [title] R24
+ * @property {string} [last_changed] R24
+ * @property {string} [session] R27
  * @property {string | null} [binding] R28
  * @property {string} [sha] R29
  */
@@ -353,11 +353,11 @@ import { localize } from "../setup-words/index.mjs";
  * @property {string} [case] R17
  * @property {number | null} [edition] R17
  * @property {number | null} [left_out] R17
- * @property [item] R24
- * @property [last_changed] R24
+ * @property {string} [item] R24
+ * @property {string} [last_changed] R24
  * @property {string} [marked_at] R24
- * @property [session] R27
- * @property [document] R27
+ * @property {string} [session] R27
+ * @property {string} [document] R27
  * @property {string} [ingest] R28
  * @property {string | null} [binding] R28
  * @property {string | null} [finished_at] R28
@@ -826,7 +826,7 @@ export class NoticeProducers {
       if (conditions === null) {
         conditions = new Map();
         const l = typeof this.#people.listChecks === "function" ? this.#people.listChecks({ viewer }) : null;
-        for (const c of (l && Array.isArray(l.checks) ? l.checks : [])) conditions.set(`${c.check}@${c.version}`, c.condition ?? null);
+        for (const c of (l && "checks" in l && Array.isArray(l.checks) ? l.checks : [])) conditions.set(`${c.check}@${c.version}`, c.condition ?? null);
       }
       return conditions.get(`${check}@${version}`) ?? null;
     };
@@ -1967,17 +1967,19 @@ export class NoticeProducers {
       const when = Date.parse(f.at);
       if (!(Number.isFinite(when) && when >= since)) continue;      /* the window is the item's life, as R14's */
       seen.add(f.session);
+      /* capture answers the column as SQLite hands it over; it writes a project's id as text, or none (its R104) */
+      const project = typeof f.project === "string" ? f.project : null;
       /** @type {NoticeFills} */
       const fills = { document: this.#titleOf(f.document, viewer) ?? f.document };
       items.push({
         id: `FINDING::fetch-done::${f.session}`, class: "FINDING", kind: "fetch-done",
         label: NOTICED_LABEL, by: localize("notice-producers.group_civicsmith", "the team's Civicsmith"),
         case: filled(f.project) ? this.#homesAt([f.project], viewer) : this.#homesOf([]),
-        subject: { kind: "document", id: f.document, session: f.session, project: f.project ?? null },
+        subject: { kind: "document", id: f.document, session: f.session, project },
         summary: localize("notice-producers.index.fetch_done_summary", "{document} has been fetched", fills),
         detail: localize("notice-producers.index.fetch_done_detail", "The large page you asked for is fetched and filed. Open it to read it.", {}),
         fills, door: DOOR_OPEN_DOCUMENT,
-        basis: { source: "capture.fetchesDone", session: f.session, document: f.document, project: f.project ?? null, at: f.at ?? null,
+        basis: { source: "capture.fetchesDone", session: f.session, document: f.document, project, at: f.at ?? null,
                  detail: localize("notice-producers.index.a_fetch_done_record_is", "a fetch-done record is capture's: written once when a large capture's background fetch is filed; told once, to the member who asked, and to nobody else.") },
         age: ageFrom(f.at, now, "no_fetch_instant"),
         assignee: null, assignee_role: null,
