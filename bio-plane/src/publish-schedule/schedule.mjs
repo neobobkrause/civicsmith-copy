@@ -143,6 +143,8 @@ const clock = (p) => { const w = p.now(); return typeof w === "string" && w ? w 
 const textOrNull = (v) => (v == null ? null : typeof v === "string" ? v : String(v));
 /** A NOT NULL text column. @param {SqlValue | undefined} v @returns {string} */
 const text = (v) => (typeof v === "string" ? v : String(v));
+/** A `case_documents` row as `publication.hasCaseStanding` (its R1) reads it. @param {Row} r @returns {{readonly text: string, readonly case_id: string}} */
+const standingDoc = (r) => ({ text: text(r.text), case_id: text(r.case_id) });
 /** A row of `scheduled_editions`, decoded from this module's own table (R2). @param {Row} r @returns {ScheduledRow} */
 const scheduledRow = (r) => ({
   seq: Number(r.seq), case_id: text(r.case_id), edition: Number(r.edition), doc_sha: text(r.doc_sha),
@@ -440,7 +442,7 @@ function ownersRow(p, caseId, edition, by) {
   /** @type {ScheduleRefusal} */
   const notWaiting = { ok: false, reason: "NOT_WAITING", detail: localize("publish-schedule.schedule.no_edition_of_that_case", "no edition of that case waits to be published") };
   const doc = one(p, `SELECT case_id, edition, text FROM case_documents WHERE case_id=? AND edition=?`, caseId, Number(edition));
-  if (!doc || !p.publication.hasCaseStanding(doc, by)) return notWaiting;
+  if (!doc || !p.publication.hasCaseStanding(standingDoc(doc), by)) return notWaiting;
   const last = scheduledOrNull(one(p, `SELECT * FROM scheduled_editions WHERE case_id=? AND edition=? ORDER BY seq DESC LIMIT 1`,
                    caseId, Number(edition)));
   if (!last) return notWaiting;
@@ -515,7 +517,7 @@ export function scheduledEditions(p, { case: caseArg = null, caseId = null, stat
     const k = `${r.case_id}\u0000${r.edition}`;
     if (!seen.has(k)) {
       const doc = one(p, `SELECT case_id, edition, text FROM case_documents WHERE case_id=? AND edition=?`, r.case_id, r.edition);
-      seen.set(k, !!doc && p.publication.hasCaseStanding(doc, viewer));
+      seen.set(k, !!doc && p.publication.hasCaseStanding(standingDoc(doc), viewer));
     }
     return seen.get(k) === true;
   };

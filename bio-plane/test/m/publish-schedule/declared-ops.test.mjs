@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { declaredOpHolds } from "../../declared-ops.mjs";
 import { DECLARED_OPS, publishScheduleOps } from "../../../src/publish-schedule/index.mjs";
 import { world, V, SIG } from "./fixture.mjs";
+import { held } from "./answers.mjs";
 /** @import { ScheduleWorld } from "./fixture.mjs" */
 /** @import { OpFields } from "../../declared-ops.mjs" */
 const CASE = "CASE-2026-0001";
@@ -24,7 +25,7 @@ const mkWaiting = () => {
   const roles = [{ target: "INQ-2026-0001", version_sha: w.head("INQ-2026-0001") }];
   w.prepare(CASE, 1, { project: proj, roles });
   assert.equal(w.record.setSetting("jurisdiction_profiles", ["test-port-ellery"], "admin").ok, true);
-  const doc = w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, CASE);
+  const doc = held(w.row(`SELECT doc_sha FROM case_documents WHERE case_id=? AND edition=1`, CASE), "the case document");
   const r = w.record.transact(() => w.ps.scheduleEdition({ case: CASE, edition: 1, docSha: doc.doc_sha, signature: SIG(1),
     signer: "olive", deliveredBy: V("olive"), at: AT, checked: {}, by: V("olive") }));
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));

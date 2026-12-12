@@ -31,6 +31,19 @@ export function entryOf(a) {
   return a;
 }
 
+/** A value the test expects present (a row read, a document): fails the test, naming it, where it is null.
+ *  @template T @param {T | null | undefined} x @param {string} [what] @returns {T} */
+export function held(x, what = "a value") {
+  if (x === null || x === undefined) assert.fail(`expected ${what}`);
+  return x;
+}
+
+/** A text column the test expects to hold text. @param {unknown} v @returns {string} */
+export function textOf(v) {
+  if (typeof v !== "string") assert.fail(`expected a text: ${String(v)}`);
+  return v;
+}
+
 /** The item at `i` (the last for -1), which the test expects held. @template T @param {readonly T[]} list @param {number} [i] @returns {T} */
 export function nth(list, i = 0) {
   const x = list.at(i);
