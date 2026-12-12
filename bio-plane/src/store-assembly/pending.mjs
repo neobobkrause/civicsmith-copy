@@ -62,7 +62,7 @@
    again). */
 import { recordOf, storageSqlOf } from "../record-core/index.mjs";
 import { extractionOf } from "../extraction/index.mjs";
-import { owedRun } from "../acquisition/index.mjs";
+import { acquisitionOf, owedRun } from "../acquisition/index.mjs";
 import * as acquisitionModule from "../acquisition/index.mjs";   /* `owedFetch` is read from the namespace: the module's export, where it has one */
 import { captureOf } from "../capture/index.mjs";
 import { schedulerOf } from "../scheduler/index.mjs";
@@ -925,7 +925,10 @@ export function pendingOf(ctx, deps = {}) {
       } finally { running.delete(keyOf(reading)); }
     },
     subresources: async (row, at) => {
-      const run = owedRun;   /* acquisition's export: its `Acquisition` holds none of its own */
+      /* acquisition's export. Its `Acquisition` holds none of its own; one a test has written onto the instance is still honoured, until
+         store-assembly's tests hand theirs as `deps.workers` (ARCH: the new form beside the old, design part 2, section 8) */
+      const acq = acquisitionOf(ctx);
+      const run = acq && typeof acq.owedRun === "function" ? acq.owedRun.bind(acq) : owedRun;
       /* a rendered document is promoted beside its shell by the door's own function (control-plane, B29), handed in by the composition; without it a pending render stays the member's "Finish it" */
       const given = deps.deliver;
       const deliver = typeof given === "function" ? (/** @type {DeliveryCall} */ a) => given({ ctx, env, storeName: store(), ...a }) : undefined;
@@ -937,7 +940,9 @@ export function pendingOf(ctx, deps = {}) {
     /* fix round 6, G2 (R81): a large capture's fetch, by acquisition's `owedFetch(cap, {kind: "fetch", session}, {storeName, env, deliver})`, its
        finished document handed to the same `deliver` (control-plane's, which promotes it and owes its reading). The session's row is heavy. */
     fetch: async (row, at) => {
-      const run = acquisitionModule.owedFetch;   /* acquisition's export: its `Acquisition` holds none of its own */
+      /* acquisition's export, and an instance's own where a test has written one, as for `owedRun` above */
+      const acq = acquisitionOf(ctx);
+      const run = acq && typeof acq.owedFetch === "function" ? acq.owedFetch.bind(acq) : acquisitionModule.owedFetch;
       if (typeof run !== "function") return attempt(row, at, "NO_OWNER");
       const given = deps.deliver;
       const deliver = typeof given === "function" ? (/** @type {DeliveryCall} */ a) => given({ ctx, env, storeName: store(), ...a }) : undefined;
