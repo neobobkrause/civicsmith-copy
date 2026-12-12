@@ -129,7 +129,7 @@ test("R11: the first rows of a cut sheet are the cells the reader lists for thos
     assert.ok(listed, `${n}: no cells`);
     const a = (await view(w, await w.capture(bytes))).sheets[0];
     assert.ok(a.cells.length > 0);
-    assert.deepEqual(a.cells, listed.slice(0, a.cells.length).map((c) => ({ ref: c.source.cell, value: c.value, type: c.type })), `${n}: rows ${rows}`);
+    assert.deepEqual(a.cells, listed.slice(0, a.cells.length).map((c) => ({ ref: c.source?.cell, value: c.value, type: c.type })), `${n}: rows ${rows}`);
     assert.equal(a.total_rows, rows);
     assert.equal(a.truncated, a.cells.length < listed.length);
   }

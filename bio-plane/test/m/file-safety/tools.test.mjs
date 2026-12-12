@@ -91,7 +91,8 @@ test("R28: `securityToolAdd`, an active administrator's act, refuses (writing no
   assert.match(r.tool_id, /^scanii-\d+$/);
   const k = keyed(w).find((s) => s.service === `security:${r.tool_id}`);
   assert.deepEqual([k.held, k.on], [true, true]);
-  assert.deepEqual((await w.credentials.keyedServiceFor({ service: `security:${r.tool_id}` })).key, { api_key: "k", api_secret: "s" });
+  const held = await w.credentials.keyedServiceFor({ service: `security:${r.tool_id}` });
+  assert.deepEqual(held && "key" in held ? held.key : held, { api_key: "k", api_secret: "s" });
   const t = w.fs.securityTools({ viewer: "member:boss" }).tools[0];
   assert.deepEqual([t.state, t.added_by, t.monthly_limit, t.handling_digest, t.handling], ["added", "boss", 100_000, digestOf("scanii"), PROVIDERS.find((d) => d.provider_id === "scanii").handling]);
   /* the vendor that keeps samples, confirmed; the default allowance */
@@ -192,7 +193,7 @@ test("R29: `securityToolTest` runs file-scanner's /provider/test with the tool's
   const ta = await w.fs.securityToolTest({ toolId: a.tool_id, by: "boss" });
   assert.deepEqual([ta.ok, ta.state, ta.passed, ta.detail], [true, "on", true, EICAR_FOUND]);
   assert.equal(w.calls("/provider/test")[0].body.tool.tool_id, a.tool_id);
-  assert.deepEqual(Object.keys(w.calls("/provider/test")[0].body), ["tool"]);
+  assert.deepEqual(Object.keys(w.calls("/provider/test")[0]?.body ?? {}), ["tool"]);
   const tb = await w.fs.securityToolTest({ toolId: b.tool_id, by: "boss" });
   assert.deepEqual([tb.state, tb.passed, tb.detail], ["test_failed", false, EICAR_NOT_FOUND]);
   const tools = w.fs.securityTools({ viewer: "member:boss" }).tools;
@@ -324,19 +325,19 @@ test("R35: `forwardSecurityCounts` builds one counts record for the period, its 
   assert.deepEqual([r.ok, r.sent, r.failed], [true, [a], [{ tool_id: b, code: "SERVICE_REFUSED" }]]);
   const sent = w.calls("/provider/forward").map((c) => c.body);
   assert.equal(sent.length, 2, "to every on log tool");
-  const record = sent[0].record;
-  assert.deepEqual(Object.keys(record), ["period", "counts"]);
-  assert.deepEqual(Object.keys(record.counts), [...LOG_COUNT_KINDS]);
-  assert.deepEqual(record.counts, { files_scanned: 2, files_found: 1, holds_placed: 1, holds_released: 1, deeper_checks: 0, sandbox_submissions: 0,
+  const record = sent[0]?.record;
+  assert.deepEqual(Object.keys(record ?? {}), ["period", "counts"]);
+  assert.deepEqual(Object.keys(record?.counts ?? {}), [...LOG_COUNT_KINDS]);
+  assert.deepEqual(record?.counts, { files_scanned: 2, files_found: 1, holds_placed: 1, holds_released: 1, deeper_checks: 0, sandbox_submissions: 0,
                                     safe_views: 1, safe_copies: 0, reputation_listed: 0, signin: 2, credential: 0, rate: 1, handover: 1, through: 0 });
-  assert.deepEqual(Object.keys(sent[0]).sort(), ["record", "tool"]);
+  assert.deepEqual(Object.keys(sent[0] ?? {}).sort(), ["record", "tool"]);
   /* a period that names none */
   for (const [f, t] of [["x", to], [to, from], [null, to], [from, undefined]]) assert.equal((await w.fs.forwardSecurityCounts({ from: f, to: t })).code, "FORWARD_PERIOD_INVALID");
   /* figures that cannot be read are absent: credentials' totals refused, and this module's counts unreadable */
   const fs2 = new FileSafety({ sql: w.st.sql, record: w.record, membership: w.membership, provenance: w.prov, acquisition: w.acq, env: w.env, now: () => w.clock.now,
     credentials: { securityTotals: () => ({ ok: false, code: "SECURITY_COUNTS_UNREADABLE" }), keyedServiceFor: (x) => w.credentials.keyedServiceFor(x) } });
   await fs2.forwardSecurityCounts({ from, to });
-  assert.deepEqual(Object.keys(w.calls("/provider/forward").at(-1).body.record.counts), LOG_COUNT_KINDS.slice(0, 9));
+  assert.deepEqual(Object.keys(w.calls("/provider/forward").at(-1)?.body?.record?.counts ?? {}), LOG_COUNT_KINDS.slice(0, 9));
   w.exec("DROP TABLE fs_counts");
   await fs2.forwardSecurityCounts({ from, to });
   assert.deepEqual(w.calls("/provider/forward").at(-1).body.record.counts, {}, "absent, never zero");
@@ -347,7 +348,7 @@ test("R35 (T37): called with neither from nor to, it forwards from the end of th
   const w = world({ scan: { forward: (b) => (b.tool.provider_id === "elastic" ? { ok: false, code: "SERVICE_REFUSED" } : { ok: true, sent_at: "x" }) } });
   const a = await w.tool("splunk-hec", { config: { host: "splunk.example.org" } });
   const b = await w.tool("elastic", { config: { host: "es.example.org" } });
-  const period = () => w.calls("/provider/forward").at(-1).body.record.period;
+  const period = () => w.calls("/provider/forward").at(-1)?.body?.record?.period;
   const sends = () => w.calls("/provider/forward").length;
   /* the first, at 12:30: the previous whole hour, 11:00 to 12:00 */
   w.clock.now = T0 + HOUR / 2;
@@ -405,7 +406,7 @@ test("R41: `refreshReputationLists({at})`, reached by no route, asks file-scanne
   assert.deepEqual(r1, { ok: true, refreshed: [{ tool_id: g, list_version: "abc123", fetched_at: "2026-10-08T12:00:00.000Z" }], failed: [], skipped: [cf] });
   const calls = w.calls("/provider/refresh");
   assert.deepEqual(calls.map((c) => c.body.tool.tool_id), [cf, g], "each on url_reputation tool, scanii not");
-  for (const c of calls) assert.deepEqual(Object.keys(c.body), ["tool"], "the tool's spec and nothing else");
+  for (const c of calls) assert.deepEqual(Object.keys(c.body ?? {}), ["tool"], "the tool's spec and nothing else");
   assert.deepEqual([calls[0].body.tool.credentials, calls[0].body.tool.config], [{ api_token: "cf-token" }, { account_id: "acc-1" }]);
   assert.deepEqual(calls[1].body.tool.credentials, { api_key: "gwr-key" });
   assert.doesNotMatch(JSON.stringify(calls), new RegExp(`${s.slice(0, 12)}|secret-host|boss|m1`), "no file, address or member");

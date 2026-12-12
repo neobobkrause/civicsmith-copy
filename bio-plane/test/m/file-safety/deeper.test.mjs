@@ -134,7 +134,7 @@ test("R36: `deeperBatch` starts queued checks and asks each running sandbox for 
   w.tick(61_000);
   const b3 = await w.fs.deeperBatch({});
   assert.deepEqual([b3.polled, b3.done.length, b3.running], [1, 1, 0]);
-  assert.deepEqual(w.calls("/provider/sandbox/result").map((c) => Object.keys(c.body).sort()), [["submitted_at", "tool", "vendor_ref"], ["submitted_at", "tool", "vendor_ref"]]);
+  assert.deepEqual(w.calls("/provider/sandbox/result").map((c) => Object.keys(c.body ?? {}).sort()), [["submitted_at", "tool", "vendor_ref"], ["submitted_at", "tool", "vendor_ref"]]);
   const notes = w.fs.verdictNotes({ captureSha: s }).notes;
   assert.deepEqual(notes.filter((n) => n.kind === "sandbox").map((n) => [n.tool, n.result, n.vendor_ref]), [["joe-sandbox", "clean", `ref-${s.slice(0, 8)}`]]);
   assert.equal(notes.at(-1).kind, "deeper");
