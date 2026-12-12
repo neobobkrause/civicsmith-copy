@@ -6,7 +6,6 @@
 import { bounds, compare } from '../civil-time/index.mjs';
 import { word } from '../setup-words/index.mjs';
 import { isObj } from './answer.mjs';
-/** @import { When } from '../civil-time/kinds.mjs' */
 
 /** A span of instants, each null where unknown (R11). @typedef {{start: string | null, end: string | null}} Span */
 /**
@@ -32,7 +31,7 @@ function boundDate(b, precision, zone) {
 /** The instants of a date-time civil-time reads, or null where it refuses it or throws. @param {unknown} dt @returns {{earliest: string | null, latest: string | null} | null} */
 const boundsOf = (dt) => {
   try {
-    const b = bounds(/** @type {When} checked by civil-time, which throws on any other value */ (dt));
+    const b = bounds(dt);
     return 'refused' in b ? null : b;
   } catch { return null; }
 };

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { exploreOf } from "../../../src/explore/index.mjs";
 import { AT, ent, evt, conn, world, byOwner } from "./fixtures/owners.mjs";
-/** @import { Refusal } from '../../../src/explore/answer.mjs' */
+/** @import { Refusal } from '../../../src/explore/index.mjs' */
 /** @import { FixtureConnection, FixtureStore, OwnerOptions } from './fixtures/owners.mjs' */
 
 /** A read of the names of some ends, as the double records it. @typedef {{ids: string[], viewer: unknown}} LabelCall */

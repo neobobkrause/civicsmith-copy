@@ -5,11 +5,11 @@
 import { refuse, membersOf } from './answer.mjs';
 import { localize } from '../setup-words/index.mjs';
 /** @import { Explore } from './index.mjs' */
-/** @import { Refusal } from './answer.mjs' */
+/** @import { Refusal } from './index.mjs' */
 /** @import { WalkAnswer } from './walk.mjs' */
 /** @import { GraphAnswer } from './graph.mjs' */
 /** @import { PresetEntry, PresetAnswer, OverlapsAnswer } from './presets.mjs' */
-/** @import { Rederived, NoMatch, ChainAnswer } from './rederive.mjs' */
+/** @import { Rederived, NoMatch, ChainAnswer } from './index.mjs' */
 
 /**
  * The route arms of the ops above (R14), each a read.
