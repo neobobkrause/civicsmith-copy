@@ -41,7 +41,7 @@ test("R1, R7: a version carries a description, a unique permitted name (a name o
   for (const ok of [true, false, null, undefined]) assert.deepEqual(codes(fm({ v: { hidden: ok } })), [], `hidden ${ok} is legal`);
   assert.deepEqual(codes(fm({ v: { kind: "hunch" } })), ["VERSION_KIND_UNKNOWN"]);
   for (const k of [...Object.keys(SUGGEST_KINDS), undefined, null, ""]) assert.deepEqual(codes(fm({ v: { kind: k } })), [], `kind ${k} is legal`);
-  assert.equal(VERSION_KIND_CHECKS.VERSION_KIND_UNKNOWN.check, "C-27.15");
+  assert.equal(VERSION_KIND_CHECKS.VERSION_KIND_UNKNOWN?.check, "C-27.15");
   assert.equal(findingsOf(fm({ v: { kind: "hunch" } }))[0]?.check, "C-27.15");
   /* moved into a state that needs a reason: a named member, a reason and an ISO instant */
   assert.deepEqual(codes(fm({ v: { state: "rejected", state_by: "member:bo", state_at: T, state_reason: "does not hold up" } })), []);

@@ -62,11 +62,18 @@ import { word, localize } from '../setup-words/index.mjs';
 /** R6: a record with record-core's grammar seam, as `registerBasisVersionGrammar` reads it.
  *  @typedef {{registerGrammar: (module: string, grammar: typeof BASIS_VERSION_GRAMMAR) => Registration | null | undefined}} GrammarSeam */
 /** A key of the grammar's rows. @typedef {keyof typeof BASIS_VERSION_GRAMMAR_CHECKS} GrammarCode */
-/** A key of the kind's row. @typedef {keyof typeof VERSION_KIND_CHECKS} KindCode */
+/** A key of the kind's row. @typedef {'VERSION_KIND_UNKNOWN'} KindCode */
 
 /** As `v && v.k` reads a member of a front-matter value: its map, else no member at all (a scalar or a list has none of
  *  the members read here). @param {FrontValue | undefined} v @returns {FrontMap} */
 const fieldsOf = (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
+/** R5: a row `versionsIn` reads, whose members may also be absent as written (`extent_kind: undefined`).
+ *  @typedef {{[key: string]: FrontValue | undefined}} VersionRowIn */
+/** R5: the front matter `versionsIn` reads: a front-matter map, or one whose rows' members may be absent as written.
+ *  @typedef {{[key: string]: FrontValue | VersionRowIn[] | undefined}} VersionsDocIn */
+/** As `fieldsOf` reads it, for what `versionsIn` takes. @param {VersionsDocIn | FrontValue | undefined} v
+ *  @returns {VersionsDocIn} */
+const rowFieldsOf = (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {});
 /** As `list.includes(v)` reads it, for a list of words. @param {readonly string[]} list @param {unknown} v
  *  @returns {boolean} */
 const isOneOf = (list, v) => typeof v === 'string' && list.includes(v);
@@ -195,6 +202,7 @@ export function basisVersionFindings(fm, findings) {
   /** @param {KindCode} key @param {string} message @param {string[]} [repairs] */
   const pushSuggest = (key, message, repairs) => {
     const row = VERSION_KIND_CHECKS[key];
+    if (row === undefined) return;
     findings.push(f(row.check, 'error', message, repairs, key));
   };
 
@@ -560,10 +568,11 @@ function legTargetType(target) {
  *  (state, hidden, who moved it, its affirmation and regroup, author, at, run) is outside the composition, so the
  *  freeze does not shut the state machine. `kind` and a leg's referent are emitted only when present, so every
  *  composition frozen before they existed stays byte-identical.
- *  @param {FrontValue | undefined} fm the document's front matter; a missing or non-object one holds no version
+ *  @param {VersionsDocIn | FrontValue | undefined} fm the document's front matter, its rows' members present or
+ *  absent as written; a missing or non-object one holds no version
  *  @returns {Version[]} */
 export function versionsIn(fm) {
-  const doc = fieldsOf(fm);
+  const doc = rowFieldsOf(fm);
   const rows = Array.isArray(doc.basis_versions) ? doc.basis_versions : [];
   const legRows = Array.isArray(doc.basis_version_legs) ? doc.basis_version_legs : [];
   const groundRows = Array.isArray(doc.basis_version_grounds) ? doc.basis_version_grounds : [];
@@ -612,8 +621,8 @@ export function versionsIn(fm) {
       });
     }
     const grounds = groundRows
-      .filter((g) => g && typeof g === "object" && str(fieldsOf(g).version) === name && str(fieldsOf(g).ground) !== null)
-      .map(fieldsOf)
+      .filter((g) => g && typeof g === "object" && str(rowFieldsOf(g).version) === name && str(rowFieldsOf(g).ground) !== null)
+      .map(rowFieldsOf)
       .map((g) => ({ ground: str(g.ground) ?? "", asserted_by: str(g.asserted_by),
                      at: str(g.at), statement: typeof g.statement === "string" ? g.statement : null }))
       .sort((a, b) => (a.ground < b.ground ? -1 : a.ground > b.ground ? 1 : 0));
