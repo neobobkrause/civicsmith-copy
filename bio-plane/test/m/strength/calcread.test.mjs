@@ -54,6 +54,7 @@ async function calcWorld() {
     basis.set(id, legs.map((target, ord) => ({ ord, target_id: target, target_type: "calculation", role: "supports",
                                                  grade: null, grade_axis: null, grade_source: null, ground: null })));
   };
+  assert.ok(b.ok && d.ok && h.ok, "the three calculations are filed");
   return { w, s, ask, b: b.calc_id, d: d.calc_id, h: h.calc_id };
 }
 
