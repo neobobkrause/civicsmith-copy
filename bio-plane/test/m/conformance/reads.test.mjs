@@ -46,7 +46,7 @@ test("R9 R19 R25: determinationRead answers R1's fields, the act's event with wh
   /* R25: the act's event as events reads it, and the signer beside it as who took part, never the actor */
   assert.deepEqual([r.event.id, r.event.kind, r.event.when.value], [act, "order", "2026-03-02"]);
   assert.equal(r.event.attestations.length, 1);
-  assert.deepEqual(r.event.participants.map((p) => [p.entity_id, p.role, p.attestation.attestation_id]),
+  assert.deepEqual(r.event.participants.map((p) => [p.entity_id, p.role, p.attestation?.attestation_id]),
     [[signer, "signatory", r.event.attestations[0].attestation_id]]);
   assert.match(r.event.participants_say, /never the actor/);
   assert.equal(JSON.stringify(r.act).includes(signer), false, "the person is never the actor");

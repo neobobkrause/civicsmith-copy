@@ -156,7 +156,11 @@ test("R25 R9: determinationRead answers the act's event with its kind, when and 
     assert.equal(JSON.stringify(r.standards).includes(id), false);
   }
   /* a participant corrected in events is read as events now holds it */
-  const pid = w.events.readEvent({ eventId: act, viewer: MACHINE }).event.participants.find((p) => p.role === "signatory").participant_id;
+  const seen = w.events.readEvent({ eventId: act, viewer: MACHINE });
+  if (seen.ok === false || !seen.found) throw new Error(`the act's event is not read: ${JSON.stringify(seen)}`);
+  const signatory = seen.event.participants.find((p) => p.role === "signatory");
+  if (!signatory) throw new Error("the act's event names no signatory");
+  const pid = signatory.participant_id;
   const other = w.entity("person", "Someone else");
   assert.equal(w.events.correctParticipant({ participantId: pid, entityId: other, reason: "misread", by: V("olive") }).ok, true);
   assert.deepEqual(w.c.determinationRead({ id: d.id, viewer: V("pat") }).event.participants
@@ -172,7 +176,7 @@ test("R25 R24: a participant the viewer may not see is withheld whole, and an ev
   const d = w.c.determine(input());
   const dropSigner = over(w, proxied(w.events, { readEvent: (/** @type {{eventId?: unknown, viewer?: unknown}} */ a) => {
     const r = w.events.readEvent(a);
-    return a.viewer === V("pat") && r.found ? { ...r, event: { ...r.event, participants: r.event.participants.filter((p) => p.entity_id !== signer) } } : r;
+    return a.viewer === V("pat") && r.ok !== false && r.found ? { ...r, event: { ...r.event, participants: r.event.participants.filter((p) => p.entity_id !== signer) } } : r;
   } }));
   const pat = dropSigner.determinationRead({ id: d.id, viewer: V("pat") });
   assert.deepEqual([pat.event.participants, pat.out_of_view], [[], true]);
@@ -200,7 +204,7 @@ test("R25 R3: the act's date is its event's when: a band read at each end, an ev
   /** @param {When} when @param {string | null} [why] */
   const as = (when, why = null) => over(w, proxied(w.events, { readEvent: (/** @type {{eventId?: unknown, viewer?: unknown}} */ a) => {
     const r = w.events.readEvent(a);
-    return r.found ? { ...r, event: { ...r.event, when, ...(why ? { why } : {}) } } : r;
+    return r.ok !== false && r.found ? { ...r, event: { ...r.event, when, ...(why ? { why } : {}) } } : r;
   } }));
   /* the dates each when gives, read through the interface's static rule */
   assert.deepEqual(Conformance.datesOf({ when: "undetermined", why: "cache stale" }).map((x) => x.date), [null]);
