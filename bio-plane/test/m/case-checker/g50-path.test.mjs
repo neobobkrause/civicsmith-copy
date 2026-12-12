@@ -16,7 +16,8 @@ import { word } from "../../../src/setup-words/index.mjs";
 import { caseFile, gradingFacts, extracted, sha, A, B, C, MINUTES, MINUTES_SHA, OBSCURED_LABEL } from "./fixture.mjs";
 import { buildG50, baseMaterials, u8 } from "./g50-build.mjs";
 /** @import { CaseCheck } from "../../../src/case-checker/index.mjs" */
-/** @import { G50Options, G50Manifest } from "./g50-build.mjs" */
+/** @import { G50Options } from "./g50-build.mjs" */
+/** @import { CaseFileManifest } from "../../../src/public-read/casefile.mjs" */
 
 /** A value the test relies on being there: absent, the test fails here, where reading it threw a TypeError before.
  *  @template T @param {T | null | undefined} v @returns {T} */
@@ -91,7 +92,7 @@ const twoCopies = (over = {}) => ({
   obscured: [{ ref: PHOTO, sha: PA, bytes: COPY_A, capture: PA }, { ref: PHOTO, sha: PB, bytes: COPY_B, capture: PB }],
   ...over,
 });
-/** @param {G50Manifest | null} manifest @param {string} bytes */
+/** @param {CaseFileManifest | null} manifest @param {string} bytes */
 const pathOf = (manifest, bytes) => present(present(manifest).files.find((f) => f.sha256 === sha(bytes))).path;
 
 test("R8 R19 (G50): two copies of one ref are each found by their row, and the answer states both", async () => {
