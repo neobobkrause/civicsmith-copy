@@ -14,6 +14,10 @@ import { checkAccount } from "../../../src/case-checker/index.mjs";
 /** @import { AccountSentence, CommentsReader, CaseAccountDeps } from "../../../src/case-account/index.mjs" */
 /** @import { Inquiry } from "../../../src/inquiry/index.mjs" */
 /** @import { CaseDisclosures } from "../../../src/case-disclosures/index.mjs" */
+/** A refusal (or none), read by its members: any it lacks reads as undefined.
+ *  @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly detail?: unknown}} Coded */
+/** @param {object | null | undefined} x @returns {Coded} */
+const coded = (x) => x ?? {};
 
 const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", RUN = "RUN-2026-0001", CASE = "CASE-2026-0001";
 const AI = "class:ai";
@@ -94,7 +98,7 @@ test("R12: no service throws on another module's failed read — a run read, a b
   /* a sentence handed without `bias_statement`, as a caller may (read as none) */
   const judged = down.accountJudged({ sentences: /** @type {AccountSentence[]} */ (/** @type {unknown} */ ([{ text: "A.", cites: [{ kind: "leg", ref: Q, ord: 1 }] }])), statementCites: null,
     statement: "S.", prepared: [{ id: Q }], reached: null, lens: null, caseId: CASE, viewer: V("alice") });
-  assert.equal(judged.refusal.reason, "ACCOUNT_CHECK_UNDETERMINED");
+  assert.equal(coded(judged.refusal).reason, "ACCOUNT_CHECK_UNDETERMINED");
   assert.deepEqual(down.citedFor(judged.rows, [], null, V("alice")).holdings, []);
   /* a reader that throws: REVIEW_COMMENTS_UNREAD when chosen, undetermined when not */
   down.registerReviewComments(boom);
