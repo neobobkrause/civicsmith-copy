@@ -8,6 +8,8 @@
  * Read with this job's QUESTION J1 (T48): an extent is judged by `content`'s shape check (`canonicalExtent` never
  * refuses) and keyed by `canonicalExtent`; each evidence entry also names its `source` (the cited capture's bundle),
  * which `connection-grammar` R1 requires; a capture whose grade is not determined answers the lowest grade, stated. */
+/** @import { Entities } from '../entities/index.mjs' */
+/** @import { Content } from '../content/index.mjs' */
 import { isMachineIdentity } from "../record-grammar/actors.mjs";
 import { BASIS_GRADES } from "../record-grammar/index.mjs";
 import { checkContentExtent, canonicalExtent, CONTENT_EXTENT_DOCUMENT_ONLY } from "../content/index.mjs";
@@ -27,11 +29,11 @@ import { localize, word } from "../setup-words/index.mjs";
 /**
  * @typedef {Object} StepK the connections facade `StepSources` reads
  * @property {SqlExec} sql
- * @property {{ readRelation?: (arg: { relationId: string }) => RelationLookup }} [entities]
+ * @property {Entities} [entities] entities as it states itself (its `readRelation`)
  * @property {(bundleId: unknown, viewer: unknown) => boolean} sees
  * @property {(viewer: unknown) => ((bundleId: unknown) => boolean)} redactor
  * @property {() => string} now
- * @property {{ provenance?: { captureGrade?: (sha: string) => ({ grade?: string, why?: unknown } | null) } }} [content]
+ * @property {Content} [content] content as it states itself (its `provenance.captureGrade`)
  */
 /**
  * @typedef {Object} StepSourceRow a row of the `step_sources` table (this module's own channel, R68)
@@ -213,8 +215,10 @@ export class StepSources {
   #captureGrade(sha, memo) {
     const hit = memo.get(sha);
     if (hit) return hit;
-    const p = this.k.content && this.k.content.provenance;
-    /** @type {{ grade?: string, why?: unknown } | null} */
+    /* content states its `provenance` as the services content itself reads, without `captureGrade`; the provenance it
+       holds is the full one, so this read stays unstated until content states the provenance it hands on. */
+    const p = /** @type {any} */ (this.k.content && this.k.content.provenance);
+    /** @type {{ grade?: string | null, why?: unknown } | null} */
     let g = null;
     try { g = p && typeof p.captureGrade === "function" ? p.captureGrade(sha) : null; } catch { g = null; }
     const letter = g && typeof g.grade === "string" && BASIS_GRADES.includes(g.grade) ? g.grade : null;

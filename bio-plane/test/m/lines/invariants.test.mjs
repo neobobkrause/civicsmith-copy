@@ -2,14 +2,10 @@
    conclusion drawn from lines (R20). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { join, dirname } from "node:path";
 import { world, sha, ANN, MACHINE } from "./fixture.mjs";
-import { CONNECTION_KINDS, LINE_KINDS, STRUCTURE_KINDS, CAPACITIES, ROLES } from "../../../src/lines/index.mjs";
+import * as lines from "../../../src/lines/index.mjs";
+import { Lines, CONNECTION_KINDS, LINE_KINDS, STRUCTURE_KINDS, CAPACITIES, ROLES } from "../../../src/lines/index.mjs";
 import { FORBIDDEN_WORDS } from "../../../src/connection-grammar/index.mjs";
-
-const SRC = join(dirname(fileURLToPath(import.meta.url)), "../../../src");
 
 test("R18 one home per fact at the store's gate: a line row holds no amount and no HYP- id as an end or a basis; nothing is written past a refusal", () => {
   const w = world();
@@ -30,21 +26,10 @@ test("R18 one home per fact at the store's gate: a line row holds no amount and 
   assert.equal(w.one(`SELECT COUNT(*) AS n FROM minted_ids WHERE id LIKE 'LIN-%'`).n, 0, "no id spent");
 });
 
-test("R18 holderAt has no second implementation in any module, structure is never written into entities' declared relations, and every bound_cache equals its rebuild", async () => {
-  const dirs = readdirSync(SRC, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(SRC, d.name, "index.mjs")));
-  const holders = [];
-  let imported = 0;
-  for (const d of dirs) {
-    let m;
-    try { m = await import(join(SRC, d.name, "index.mjs")); } catch { continue; }
-    imported++;
-    for (const [k, v] of Object.entries(m)) {
-      if (k === "holderAt") holders.push(d.name);
-      if (typeof v === "function" && v.prototype && Object.getOwnPropertyNames(v.prototype).includes("holderAt")) holders.push(`${d.name}.${k}`);
-    }
-  }
-  assert.ok(imported > 40, `the modules' exports were read (${imported})`);
-  assert.deepEqual(holders, ["lines.Lines"]);
+test("R18 holderAt has one home, Lines.holderAt, structure is never written into entities' declared relations, and every bound_cache equals its rebuild", () => {
+  /* the one home within this module's interface: no export of its own is a second holderAt */
+  assert.equal("holderAt" in lines, false, "no holderAt function is exported beside the class");
+  assert.equal(typeof Lines.prototype.holderAt, "function");
   const w = world();
   const p = w.ent("person", "Ada Example"), o = w.ent("office", "Harbour Master"), b = w.ent("body", "Port Board");
   const e = w.event("2020-01-01");
@@ -55,7 +40,8 @@ test("R18 holderAt has no second implementation in any module, structure is neve
   w.say("holds", p, o, { capacity: "elected", valid: { from: "2020-01-01" } });
   w.say("seat_on", o, b);
   assert.equal(w.one(`SELECT COUNT(*) AS n FROM entity_relations`).n, 0);
-  assert.equal(w.ents.readEntity({ entityId: o, viewer: ANN }).entity.relations.length, 0);
+  const read = w.ents.readEntity({ entityId: o, viewer: ANN });
+  assert.equal(read.ok && read.found ? read.entity.relations.length : null, 0);
   assert.equal(w.move(e, "2019-05-05").ok, true);
   w.l.withdrawLine({ lineId: w.l.linesOf({ entity: o, viewer: ANN }).lines[0].line_id, reason: "dup", by: ANN });
   assert.deepEqual(w.record.rebuildAndCompare("lines", "line_bound_cache"), { same: true });

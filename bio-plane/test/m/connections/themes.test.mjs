@@ -1,7 +1,7 @@
 /* connections: themes (R39–R48; C-81, R35) and the module's outward text (R37). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, MACHINE, refused, answered } from "./fixture.mjs";
+import { world, V, MACHINE, refused, answered, derived } from "./fixture.mjs";
 import { THEME_CHECKS, THEME_ID_RE, THEME_WITHDRAW_CHECKS, themeLegFindings, THEME_READ_LIMIT_DEFAULT,
          THEME_READ_LIMIT_MAX } from "../../../src/connections/index.mjs";
 import { localize, word } from "../../../src/setup-words/index.mjs";
@@ -226,7 +226,7 @@ test("R47: a theme is never evidence or an entity — its id is no bundle, conte
   w.k.withdrawFromTheme({ theme: t.theme_id, target: B, reason: "no", actor: "bob", viewer: V("bob") });
   w.k.declareTheme({ name: "n2", test: "t2", declarer: "bob" });
   assert.deepEqual(w.snapshot(watched), before);
-  assert.equal(w.k.derive({ entityId: t.theme_id }).count, 0, "no derivation runs through a theme");
+  assert.equal(derived(w.k.derive({ entityId: t.theme_id })).count, 0, "no derivation runs through a theme");
 });
 
 test("R48: a theme is never rewritten; at most one placement stands per (theme, target); only a member's placement makes a hunch membership", () => {

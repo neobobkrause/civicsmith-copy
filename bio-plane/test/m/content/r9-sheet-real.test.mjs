@@ -13,7 +13,7 @@ import { registeredHomes } from "../provenance/fixtures.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
 import { heldTextAt, normUnits } from "../../../src/content/notice.mjs";
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 /** @import { Fields } from "../../../src/extraction/index.mjs" */
 
 /** The content id of a mint that found or minted its row; anything else fails the test here. @param {MintAnswer} r @returns {string} */

@@ -1,7 +1,7 @@
 /* events (T52 R1): no statement binds 100 parameters (R56); a timeline item carries its links (R57), at the interface. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { world, MEMBER, OUTSIDER } from "./fixture.mjs";
+import { world, answered, MEMBER, OUTSIDER } from "./fixture.mjs";
 
 const doc = { kind: "document" };
 /* a Durable Object's SQLite refuses a statement of 100 bound parameters or more */
@@ -24,7 +24,7 @@ for (const n of [90, 120, 200]) {
 test("R56 control: the answer for 20 is unchanged by the bound", () => {
   const { w, shas, ids } = heldBy(20);
   const t = w.ev.timeline({ captures: shas, viewer: MEMBER, lanes: ["world"], limit: 500 });
-  assert.deepEqual(t.world.items.map((i) => i.event_id).sort(), [...ids].sort());
+  assert.deepEqual(answered(t).world?.items.map((i) => i.event_id).sort(), [...ids].sort());
 });
 
 test("R57 an award that authorises a payment answers the relation on both events; withdrawn, both answer it withdrawn; control: no relation answers []", () => {

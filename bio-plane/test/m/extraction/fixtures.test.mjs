@@ -21,14 +21,14 @@ test("R24 R62 (fixture `extractionNotice`): the registry is extraction's own: on
   assert.ok(!bad.ok);
   assert.deepEqual([bad.ok, bad.reason], [false, "LISTENER_MALFORMED"]);
   assert.deepEqual(n.listeners.map((l) => l.module), ["content", "observation-log"], "only accepted registrations are kept");
-  assert.deepEqual(n.fire({ captureSha: "x" }), [{ module: "content", answer: { staled: 1 } }, { module: "observation-log", answer: { observed: 1 } }]);
+  assert.deepEqual(n.fire({ bundleId: "b", captureSha: "x", reading: {}, chainBefore: null, chainAfter: null, unitsBefore: null, indexed: null, author: null }), [{ module: "content", answer: { staled: 1 } }, { module: "observation-log", answer: { observed: 1 } }]);
   assert.deepEqual(seen.map(([m]) => m), ["content", "observation-log"]);
   assert.deepEqual(n.onIndexed("observation-log", () => ({ ok: true })), { ok: true, module: "observation-log" });
   const indexedAgain = n.onIndexed("observation-log", () => ({}));
   assert.ok(!indexedAgain.ok);
   assert.equal(indexedAgain.reason, "LISTENER_DECLARED");
   assert.deepEqual(n.indexListeners.map((l) => l.module), ["observation-log"]);
-  assert.deepEqual(n.fireIndexed({ captureSha: "x" }), [{ module: "observation-log", answer: { ok: true } }]);
+  assert.deepEqual(n.fireIndexed({ bundleId: "b", captureSha: "x", indexed: null, author: null, container: "document" }), [{ module: "observation-log", answer: { ok: true } }]);
   assert.equal(n.readingOf("a".repeat(64)), null, "R30: a capture not read");
   assert.equal(n.capturesReadFor("INFO-1").length, 0, "R51: no capture read");
 });

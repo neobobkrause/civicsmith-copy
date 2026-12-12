@@ -7,9 +7,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, webcrypto } from "node:crypto";
-import { world, V, MACHINE, inlineText } from "./fixture.mjs";
+import { world, V, MACHINE, answered, inlineText } from "./fixture.mjs";
 import { CONNECTIONS_OPS, connectionsOp } from "../../../src/connections/ops.mjs";
 /** @import { OpStamps } from "../../../src/connections/ops.mjs" */
+/** @import { LinksResolved, LinkBadCursor } from "../../../src/capture/index.mjs" */
 import { connectionsOps } from "../../../src/connections/index.mjs";
 import { checkBundle } from "../../../src/record-grammar/bundle.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/frontmatter.mjs";
@@ -249,6 +250,10 @@ test("R27 (legacy-index map §4.4 move): end to end, a named bundle the stamped 
 
 /* ------------------------------------------------------------------ converted from test/subresources.test.mjs */
 
+/* capture's resolveLinks answers its links or a cursor refusal; a refusal has no links, read as undefined as before. */
+/** @param {LinksResolved | LinkBadCursor} r */
+const linksOf = (r) => ("links" in r ? r.links : undefined);
+
 test("R24, R25, R27 (converted, subresources.test \"a resolved link becomes an edge\"): through the op, an unregistered capture projects nothing and says why; a named, held source bundle whose targets no bundle registered projects nothing, counted and explained; projecting leaves capture's resolution as it was", async () => {
   const w = world();
   /* An unregistered capture (acquired, never promoted), linking to an address the record holds. */
@@ -266,7 +271,7 @@ test("R24, R25, R27 (converted, subresources.test \"a resolved link becomes an e
   const unclaimed = "9".repeat(64);
   w.receipt("https://example.org/c", unclaimed, "2026-09-26T00:00:00Z");
   w.links(s, A, ["https://example.org/c#s1", "https://example.org/c#s2", "https://example.org/gone"]);
-  const seenBefore = JSON.stringify(w.capture.resolveLinks({ sourceCapture: s, viewer: MACHINE }).links);
+  const seenBefore = JSON.stringify(linksOf(w.capture.resolveLinks({ sourceCapture: s, viewer: MACHINE })));
   const proj = await op(w, `capture=${s}&bundle=${A}`, { viewer: MACHINE, identity: V("alice") });
   assert.equal(proj.body.ok, true);
   assert.equal(proj.body.projected, 0);
@@ -274,14 +279,14 @@ test("R24, R25, R27 (converted, subresources.test \"a resolved link becomes an e
   assert.equal(proj.body.unresolved, 1);
   assert.equal(proj.body.note, localize("connections.index.only_resolved_links_project_and", "only resolved links project, and only to a target some record has registered. skipped_unregistered counts targets whose BYTES the record holds while no record claims them: those become edges when the target is promoted. Each edge is written into the source document's references as links_to and never cites, because the source asserted it and not the team; a member promoting it to cites is a member's act."));
   assert.equal(w.count("refs"), 0);
-  assert.equal(JSON.stringify(w.capture.resolveLinks({ sourceCapture: s, viewer: MACHINE }).links), seenBefore,
+  assert.equal(JSON.stringify(linksOf(w.capture.resolveLinks({ sourceCapture: s, viewer: MACHINE }))), seenBefore,
     "resolution is still computed at read time, unchanged by projecting");
 });
 
 test("R24, R28 (C-6.1's links_to arm; converted, subresources.test \"a links_to edge missing asserted_by/the address/the verdict is refused\"): the references[] entry the projection writes is asserted by the source on its face, with the address and the verdict, so record-grammar's C-6.1 admits the source document", async () => {
   const w = world();
   const { s } = await linked(w);
-  const r = w.k.projectLinks({ sourceCapture: s, viewer: MACHINE, identity: V("alice") });
+  const r = answered(w.k.projectLinks({ sourceCapture: s, viewer: MACHINE, identity: V("alice") }));
   assert.equal(r.references_written, 1);
   const refs = /** @type {Array<Record<string, unknown>>} */ (/** @type {any} */ (parseFrontmatter(inlineText(w.record.readFile(A, "bundle.md")))).data.references);
   const entry = refs.find((x) => x.rel === "links_to" && x.target === B);

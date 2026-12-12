@@ -11,7 +11,7 @@ import { idPattern } from "../record-grammar/ids.mjs";
 import { PROMOTION_ROW_CHECKS } from "../promotion/checks.mjs";
 import { word, localize } from '../setup-words/index.mjs';
 /** @import { Finding, FrontMap } from "../record-grammar/frontmatter.mjs" */
-/** @import { GateVerdict, GateFinding } from "../gate.mjs" */
+/** @import { GateFinding } from "../gate.mjs" */
 
 /* ---- the kinds this file accepts and hands back (S4) ---- */
 
@@ -36,9 +36,9 @@ import { word, localize } from '../setup-words/index.mjs';
  * @typedef {{check: string, detail: string} | {check: string, detail: string, repairs: string[]}} BiasGateFinding
  */
 /**
- * A gate's verdict with the bias findings joined (`ok` false): promotion's `GateVerdict` as given, its findings and
- * this module's after them.
- * @typedef {{gateVersion: string, ok: false, findings: (GateFinding | BiasGateFinding)[], warnings: number}} BiasGateVerdict
+ * A gate's verdict as `withBiasChecks` takes it: promotion's `GateVerdict`, or the store half's answer, any of whose
+ * members may be absent. Only `findings` is read; every other member is copied as given.
+ * @typedef {{gateVersion?: string, ok?: boolean, findings?: GateFinding[], warnings?: number}} BiasGateIn
  */
 /**
  * One row of the C-26 family: its check number, where it fires, and its translation (DEC-49).
@@ -359,17 +359,23 @@ export function checkBiasImage(image) {
 /** The ratification gate's share: a `runGate` answer with C-26.1–C-26.7 added over the same image, in the gate's own
  *  shape (`ok` false exactly when an error finding exists). For the control plane to wrap the gate with.
  *  @param {unknown} image as `checkBiasImage` reads it
- *  @param {GateVerdict | null | undefined} gate promotion's gate verdict (`runGate`'s answer), or none
- *  @returns {GateVerdict | BiasGateVerdict | null | undefined} the gate as given, or a copy with the bias errors joined */
+ *  @param {BiasGateIn | null | undefined} gate a gate's verdict (promotion's `runGate` answer, or the store half's, any
+ *  member absent), or none
+ *  @returns {BiasGateIn | null | undefined} the gate as given, or a copy with `ok` false and the bias errors joined to its
+ *  findings */
 export function withBiasChecks(image, gate) {
-  /** @type {BiasGateFinding[]} */
+  /** @type {GateFinding[]} each in the gate's own finding kind, `BiasGateFinding`'s shape */
   const errs = checkBiasImage(image).filter((x) => x.severity === "error")
-    .map(/** @returns {BiasGateFinding} */ (x) => {
+    .map(/** @returns {GateFinding} */ (x) => {
       if (x.repairs) return { check: x.check, detail: x.message, repairs: x.repairs };
       return { check: x.check, detail: x.message };
     });
   if (!errs.length || !gate || typeof gate !== "object") return gate;
-  return { ...gate, ok: false, findings: [...(isList(gate.findings) ? gate.findings : []), ...errs] };
+  /** @type {BiasGateIn} a copy of the gate as given, `ok` and `findings` then written (the same keys in the same order) */
+  const joined = { ...gate };
+  joined.ok = false;
+  joined.findings = [...(isList(gate.findings) ? gate.findings : []), ...errs];
+  return joined;
 }
 
 /* =========================================================================

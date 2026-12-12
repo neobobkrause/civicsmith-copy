@@ -84,12 +84,13 @@ import { word, localize } from "../setup-words/index.mjs";
  */
 /**
  * A Durable Object's storage, as this module and the modules it opens over the same storage read it: its SQL, and the
- * transaction record-core runs (a test's stand-in may hold none).
- * @typedef {{sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} BiasStorage
+ * transaction record-core runs (a test's stand-in may hold none). This module only reads its members.
+ * @typedef {{readonly sql: SqlHandle, readonly transactionSync?: <T>(fn: () => T) => T,
+ *   readonly storage?: undefined}} BiasStorage
  */
 /**
  * What `biasOf` is handed: a Durable Object's state, whose `storage` holds the SQL handle, or the storage itself.
- * @typedef {{storage: BiasStorage} | BiasStorage} BiasHost
+ * @typedef {{readonly storage: BiasStorage} | BiasStorage} BiasHost
  */
 /**
  * The instance bindings this module reads (R33, R41): each read as a number where it reads as one, else its default.
@@ -145,7 +146,7 @@ import { word, localize } from "../setup-words/index.mjs";
  * envelope, the promoted type and the files.
  * @typedef {Object} PromotionCheckArgs
  * @property {unknown} [replay]
- * @property {{readonly replay?: unknown} | null} [pkg]
+ * @property {Fields | null} [pkg] the package as the caller sent it, read member by member; its `replay` is read
  * @property {unknown} [meta] the envelope; its `object_type` is read
  * @property {unknown} [promotedType]
  * @property {unknown} [files] a list of `{path, text}`; `bundle.md`'s text is read
@@ -912,7 +913,7 @@ function storedRow(table, sql, query, ...bindings) {
   return r.length ? r[0] : null;
 }
 
-class Bias {
+export class Bias {
   /** @type {SqlHandle} */ #sql;
   /** @type {RecordCore} */ #record;
   /** @type {Membership} */ #membership;

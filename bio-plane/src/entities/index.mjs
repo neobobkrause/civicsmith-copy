@@ -34,8 +34,9 @@ import { validAt, compare as compareTimes, reasonText } from "../civil-time/inde
 import { checkContentExtent, canonicalExtent, describeExtent, CONTENT_EXTENT_DOCUMENT_ONLY } from "../content/index.mjs";
 import { ENTITIES_SCHEMA, WITHDRAWAL_COLUMNS, BASIS_NORM_COLUMN, BASIS_NORM_INDEX, SECTOR_COLUMN, FORUM_KIND_COLUMN, MATCHED_BY_COLUMN, MATCHED_BY, OFFICE_MARK_COLUMNS, CONTACT_KINDS } from "./schema.mjs";
 import { IDSPACE_CHECKS, ENTITY_CHECKS, idspaceRefusal } from "./checks.mjs";
-/** @import { RecordCore, PerItemApplied, PerItemRefusal, Refusal as CoreRefusal } from "../record-core/index.mjs" */
+/** @import { RecordCore, PerItemApplied, PerItemRefusal, Refusal as CoreRefusal, Row as CoreRow, SqlValue as CoreSqlValue } from "../record-core/index.mjs" */
 /** @import { Membership } from "../membership/index.mjs" */
+/** @import { Reason } from "../civil-time/kinds.mjs" */
 /** @import { ListenerRefused, NotAnAdmin } from "../member-roster/index.mjs" */
 /** @import { Conflict, IdentifierScheme, ProceedingKind, RecordsLaw, SearchTerm, System, Spaces, TimeZone, MixedHost,
  *            Crosswalk, StandardSource } from "../../../jurisdictions/types.mjs" */
@@ -48,12 +49,13 @@ import { IDSPACE_CHECKS, ENTITY_CHECKS, idspaceRefusal } from "./checks.mjs";
    jurisdictions hand back is used as they state it. */
 
 /**
- * A value in a row the store answers: text, an integer (a `node:sqlite` store may answer a bigint), or null.
- * @typedef {string | number | bigint | null} SqlValue
+ * A value in a row the store answers, as record-core states it: text, an integer (a `node:sqlite` store may answer a
+ * bigint), null, or bytes (`Uint8Array`, `ArrayBuffer`).
+ * @typedef {CoreSqlValue} SqlValue
  */
 /**
- * One row the store's SQL answers, column name to value.
- * @typedef {{readonly [column: string]: SqlValue}} SqlRow
+ * One row the store's SQL answers, column name to value: record-core's row kind.
+ * @typedef {CoreRow} SqlRow
  */
 /**
  * The store's SQL handle (a Durable Object's `ctx.storage.sql`, or a test's stand-in): `exec` runs one statement with
@@ -63,11 +65,11 @@ import { IDSPACE_CHECKS, ENTITY_CHECKS, idspaceRefusal } from "./checks.mjs";
 /**
  * A Durable Object's storage, as this module and the modules it opens over the same storage read it: its SQL, and the
  * transaction `record-core` runs (a test's stand-in may hold none).
- * @typedef {{sql: SqlHandle, transactionSync?: <T>(fn: () => T) => T, storage?: undefined}} EntitiesStorage
+ * @typedef {{readonly sql: SqlHandle, readonly transactionSync?: <T>(fn: () => T) => T, readonly storage?: undefined}} EntitiesStorage
  */
 /**
  * What `entitiesOf` is handed: a Durable Object's state, whose `storage` holds the SQL handle, or the storage itself.
- * @typedef {{storage: EntitiesStorage} | EntitiesStorage} EntitiesHost
+ * @typedef {{readonly storage: EntitiesStorage} | EntitiesStorage} EntitiesHost
  */
 /**
  * A row as this module reads it back from its own tables, before its columns are named (decoded by `#rows`).
@@ -229,7 +231,7 @@ import { IDSPACE_CHECKS, ENTITY_CHECKS, idspaceRefusal } from "./checks.mjs";
 /** R60: a subject whose label or a standing alias is close to the name asked. @typedef {Subject & {alias: string, closeness: Closeness}} SimilarSubject */
 /** R8's answer: the alias withdrawn, or already withdrawn, and the resolutions resting on it. @typedef {{ok: true, already: true, entity_id: string, alias: string, withdrawn: Withdrawal} | {ok: true, entity_id: string, alias: string, withdrawn: Withdrawal, resolutions_resting: RestingResolution[], resolutions_resting_truncated: boolean, limit: number, detail: string}} AliasWithdrawn */
 /** R43's answer: the identifier held, or already held (`already`, `withdrawn` when it was withdrawn). @typedef {{ok: true, already: true, entity_id: string, scheme: string, id: string, normal: string, withdrawn?: true, detail?: string} | {ok: true, entity_id: string, scheme: string, id: string, normal: string, space: IdSpace, form: string, valid: unknown, basis: Json, by: string | null, at: string}} IdentifierHeld */
-/** R44: the one entity holding a scheme identifier, with the identifier as it is read; `undetermined` with why where its validity leaves it open. @typedef {IdentifierView & {entity_id: string, kind: string, label: string, undetermined?: true, why?: unknown}} IdentifierHolder */
+/** R44: the one entity holding a scheme identifier, with the identifier as it is read; `undetermined` with why where its validity leaves it open. @typedef {IdentifierView & {entity_id: string, kind: string, label: string, undetermined?: true, why?: Reason | string | undefined}} IdentifierHolder */
 /** R9: what the identifier tier reads, once per resolve or lookup: the view, the spaces a held identifier can be in, and each capture's retrieval instant. @typedef {{view: HeldView, spaces: string[], instant: (sha: string) => string | null}} IdContext */
 /** R9: one reference as the recogniser reads it: the reference, its key and its label. @typedef {{capture_sha: string, ref: string, ref_key?: string | null, label?: string | null}} TierRef */
 /** R11's arguments for one capture. @typedef {{captureSha?: unknown, ref?: unknown, resolvedBy?: unknown}} ResolveOneArgs */
@@ -251,6 +253,7 @@ import { IDSPACE_CHECKS, ENTITY_CHECKS, idspaceRefusal } from "./checks.mjs";
 /** R20–R25's answer: one value's reading, a pair's judgement, or a C-91 refusal. @typedef {(IdspaceRefusalRow & ExtraFields) | {ok: true, space: string, label: string, profiles: string[], evidence: false, a: ShownValue} | (Judgement & {ok: true, space: string, label: string, profiles: string[], evidence: false, referent_reading: string | null, limit: number, a_truncated: boolean, b_truncated: boolean, a: ShownEnd, b: ShownEnd})} IdMatchAnswer */
 /** What `addAlias` answers. @typedef {{ok: true, entity_id: string, alias: string, at: string} | NoEntityRefusal | NoAliasRefusal | NoSuchEntityRefusal | Refused} AddAliasAnswer */
 /** What `declareRelation` answers. @typedef {DeclaredRelation | ActShapeRefusal | NoSuchEntityRefusal | Refused} DeclareRelationAnswer */
+/** R5: the one act a user that only reads an entity asks of the registry, so it may state that alone and a test may hand a stand-in for it. @typedef {{readEntity: (args?: {entityId?: unknown, viewer?: unknown}) => ReadEntityAnswer}} EntityReader */
 /** What `readEntity` answers. @typedef {{ok: true, found: false, entity_id: string, entity: null} | {ok: true, found: true, entity: EntityView} | NoEntityRefusal} ReadEntityAnswer */
 /** What `entitiesByAlias` answers. @typedef {{ok: true, alias: string | null, count: 0, entities: EntityView[]} | {ok: true, alias: unknown, alias_norm: string, count: number, entities: EntityView[]}} EntitiesByAliasAnswer */
 /** What `readRelation` answers. @typedef {{ok: true, found: false, relation_id: string, relation: null} | {ok: true, found: true, relation: RelationView} | Refused} ReadRelationAnswer */
@@ -267,6 +270,7 @@ import { IDSPACE_CHECKS, ENTITY_CHECKS, idspaceRefusal } from "./checks.mjs";
 /** What `addIdentifier` answers. @typedef {IdentifierHeld | NoEntityRefusal | NoSuchEntityRefusal | ActShapeRefusal | Refused} AddIdentifierAnswer */
 /** What `withdrawIdentifier` answers. @typedef {{ok: true, already?: true, identifier: IdentifierView, detail?: string} | NoEntityRefusal | Refused} WithdrawIdentifierAnswer */
 /** What `identifiersOf` answers. @typedef {{ok: true, entity_id: string, identifiers: IdentifierView[], limit: number, truncated: boolean} | NoEntityRefusal | Unreadable} IdentifiersAnswer */
+/** R35: one registry entry as `registryEntries` reads it back: the read contract's columns. @typedef {{entity_id: string, kind: string, label: string, at: string}} RegistryEntry */
 /** What `entityByIdentifier` answers. @typedef {IdentifierHolder | {undetermined: true, candidates: string[], why: string} | null} EntityByIdentifierAnswer */
 /** What `registerProceeding` answers. @typedef {(Created & {basis: {capture_sha: string, extent: unknown}, existed: boolean}) | {ok: true, existed: true, entity_id: string, caption_added: boolean, proceeding: ProceedingView | null} | NoShaRefusal | FacetRefusal | Refused | ExtraFields} RegisterProceedingAnswer */
 /** What `resolve` answers. @typedef {ResolveAnswer | PerItemApplied | PerItemRefusal} ResolveSetAnswer */
@@ -515,8 +519,10 @@ function noShaRefusal(detail) {
 }
 
 /* A value's elements when it is a list (`Array.isArray`), the list itself; null for anything else. */
+/** @param {unknown} v @returns {v is unknown[]} */
+const isList = (v) => Array.isArray(v);
 /** @param {unknown} v @returns {unknown[] | null} */
-function listOf(v) { return Array.isArray(v) ? v : null; }
+function listOf(v) { return isList(v) ? v : null; }
 
 /**
  * @param {unknown} entityId the id as asked
@@ -1444,6 +1450,35 @@ export class Entities {
       if (!want.includes(k)) want.push(k);
     }
     return want;
+  }
+
+  /** R35 (T50; N1092): the read contract's registry columns as this module reads them back, for `retrieval`'s browse
+   *  (its R85), so it reads no row of this module's tables itself: each entity of one of `kinds` (a list; kinds outside
+   *  the closed list match nothing), with `ids` (a list) only those ids, at most `LABELS_IDS_MAX` of them (more, or none, answer
+   *  none). Answers `[{entity_id, kind, label, at}]` in entity id order; a store
+   *  whose registry tables are not yet made holds none. An in-process read, not an op. Writes nothing and never throws. */
+  /**
+   * @param {{kinds?: unknown, ids?: unknown}} [args]
+   * @returns {RegistryEntry[]}
+   */
+  registryEntries({ kinds, ids } = {}) {
+    try {
+      const want = (listOf(kinds) ?? []).filter((k) => typeof k === "string" && ENTITY_KINDS.includes(k));
+      if (!want.length) return [];
+      const idList = ids === undefined || ids === null ? null : listOf(ids);
+      if (ids !== undefined && ids !== null && !idList) return [];
+      const named = idList ? [...new Set(idList.filter((id) => typeof id === "string" && id))] : null;
+      if (named && (!named.length || named.length > LABELS_IDS_MAX)) return [];
+      const kindMarks = want.map(() => "?").join(",");
+      /** @type {{entity_id: string, kind: string, label: string, at: string}[]} */
+      const rows = named
+        ? this.#rows(`SELECT entity_id, kind, label, at FROM entities WHERE entity_id IN (${named.map(() => "?").join(",")})
+                        AND kind IN (${kindMarks}) ORDER BY entity_id`, ...named, ...want)
+        : this.#rows(`SELECT entity_id, kind, label, at FROM entities WHERE kind IN (${kindMarks}) ORDER BY entity_id`, ...want);
+      return rows.map((r) => ({ entity_id: String(r.entity_id), kind: String(r.kind), label: String(r.label), at: String(r.at) }));
+    } catch {
+      return [];
+    }
   }
 
   /** R56 (T50; N1086; amends R5): the canonical label and kind of each of at most 500 entity ids, in one bounded read:
