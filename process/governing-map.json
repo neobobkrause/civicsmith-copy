@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7549,
+      "bytes": 7677,
       "header": null,
-      "lines": 69,
+      "lines": 70,
       "last_section": null,
       "homes": [
         {
@@ -470,6 +470,11 @@
           "subject": "A word another module holds a copy of",
           "line": 69,
           "key": "process/decisions/arch.md§a word another module holds a copy of"
+        },
+        {
+          "subject": "A record handed on is stated as what",
+          "line": 70,
+          "key": "process/decisions/arch.md§a record handed on is stated as what"
         }
       ]
     },
@@ -493,7 +498,7 @@
       "path": "process/decisions/arch/a-converted-user-follows-what-its-providers-now-state.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 2051,
+      "bytes": 2589,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -566,6 +571,22 @@
           "subject": "A provider states the domain its requirements answer",
           "line": 1,
           "key": "A provider states the domain its requirements answer"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/a-record-handed-on-is-stated-as-what-its-receivers-state.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1666,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "A record handed on is stated as what its receivers state",
+          "line": 1,
+          "key": "A record handed on is stated as what its receivers state"
         }
       ]
     },
