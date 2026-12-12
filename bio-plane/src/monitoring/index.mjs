@@ -94,7 +94,7 @@ export { MONITORING_SCHEMA, MONITORING_TABLES, monitoringOwns } from "./schema.m
 /** @import { ObservationLog, Storage as ObservationStorage } from "../observation-log/index.mjs" */
 /** @import { Intent, IntentHost } from "../intent/index.mjs" */
 /** @import { ActionClocks, ActionClocksHost, PendingItem } from "../action-clocks/index.mjs" */
-/** @import { Escalation } from "../escalation/index.mjs" */
+/** @import { Escalation, EscalationHost } from "../escalation/index.mjs" */
 /** @import { EscalationRefusal } from "../escalation/checks.mjs" */
 /** @import { Publication, PublicationHost } from "../publication/index.mjs" */
 /** @import { CaseImport, CaseImportHost } from "../case-import/index.mjs" */
@@ -127,7 +127,7 @@ const thrownText = (e) => String(isFields(e) && e.message || e);
 /** The storage this module's tables live in. @typedef {{readonly sql: MonitoringSql, readonly storage?: undefined}} MonitoringStorage */
 /** The Durable Object state this module is made over, which each module it reaches is made over too: the host every one
  *  of their factories accepts. @typedef {RecordContext & StoreContext & GovernorContext & {readonly storage: ProvenanceStorage & ObservationStorage}
- *  & IntentHost & ActionClocksHost & PublicationHost & CaseImportHost & InvestigationHost} MonitoringHost */
+ *  & IntentHost & ActionClocksHost & EscalationHost & PublicationHost & CaseImportHost & InvestigationHost} MonitoringHost */
 /** The instance's bindings, each by its name (`MONITOR_TICK_MS`, `INSTANCE_NAME`, `VERSION`); a test may set one.
  *  @typedef {{[binding: string]: unknown}} MonitoringEnv */
 /** The network: the global `fetch` unless one is given, asked as host-governor's `governedFetch` asks it.
