@@ -62,10 +62,12 @@ import { boundOf, wholeReadRow } from "../../../src/read-bounds.mjs";
 /* Handed on as they are, their kinds left unstated where a provider's stated kind cannot yet take what is truly handed (ARCH, "A conversion
    leaves unstated what a provider cannot yet take"; ARCH #72 to store-request #5, ARCH #77 to store-request #6). answer-envelope states `doAnswer`
    (answering its `StoreAnswer`, whose `result` is any JSON value), `storeRefusal` (taking `{reply}`) and `storeSilent`; the door-arm kinds of the modules
-   before it each state a copy of their own that refuses one or more of the three, and that hand-on is unstated at: admission (`readerOf`,
-   `aiCredentialPresented`, `admit`: `doAnswer`); public-read (`storeRefusal`); affordances, queue, connections, host-governor and extraction (`doAnswer`,
-   `storeRefusal`); instance-setup and monitoring (`storeRefusal`); attestation and doorbell (`doAnswer`); capture (all three, and `readAcquired`, whose
-   answer extraction states otherwise); publication (all three, and its reader's answer, `caseReader`'s). Beside them: bias's `withBiasChecks` where
+   before it each state a kind of their own for the three. Those that now take answer-envelope's are handed them as stated (affordances, instance-setup,
+   connections, host-governor, capture with its `readAcquired`, extraction, attestation, monitoring, public-read, publication and doorbell, after the
+   notices of pull requests 2222 to 2367; extraction's and host-governor's reply, stated an object alone, is read by `responseOf`). The hand-on stays
+   unstated where the provider's kind still refuses it: admission (`readerOf`, `aiCredentialPresented`, `admit`: `doAnswer`, whose answer it states with a
+   `result` that is never `null`); queue (`doAnswer`, stated as answering its `DoorEnvelope` for any pending value, and `storeRefusal`, stated as taking that
+   envelope with no `reply`); publication (its reader's answer, `caseReader`'s). Beside them: bias's `withBiasChecks` where
    ratification states `WithBiasChecks`; signin-door's `AskStore`, which does not take answer-envelope's `StoreAnswer` (its `reply.body`), and its
    `member`, stated a text where the door's actor is admission's possibly-none viewer; store-assembly's `read`, which answers `unknown` where its own
    `draftOnObject` states the read's answer; and instance-setup's `bootstrapOp`, stated a fingerprint where the door hands none for no token bound.
@@ -74,12 +76,10 @@ import { boundOf, wholeReadRow } from "../../../src/read-bounds.mjs";
    stated possibly none where the caller's class makes them present (a session's rights, an `ai` caller's credential), as its `cls` and `viaSession` are
    where `bearerFence` and `aiCredentialMint` state them present; its `readerOf` answer, as `caseReader` carries it, states `viewer` and `cls` on its
    answered branch alone, and the door reads them after its own silence check; `admit` states a `GatedSpec` (`classes` a list) where the door hands an
-   `OpSpec` after its own `classes === null` turn, and a refusal's body as its own refusals where the door carries the store's `GRANT_OP_REFUSED` answer;
-   and its presented credential's `token`, stated possibly none, handed as `draftCheckOp`'s session token, which only a session caller (one that presented
-   its token) reaches. One read of this module's own waits on the purpose that takes flaws: `bootOf`'s `now`, stated a number, is the world's clock as
-   read (none where a test removed the pin). The corrections are placed against those providers; each place stays listed until they state them. */
+   `OpSpec` after its own `classes === null` turn, and a refusal's body as its own refusals where the door carries the store's `GRANT_OP_REFUSED` answer.
+   The corrections are placed against those providers; each place stays listed until they state them. */
 const unstated = (v) => v;
-const answerHanded = unstated(doAnswer), silentHanded = unstated(storeSilent), refusalHanded = unstated(storeRefusal), biasChecksHanded = unstated(withBiasChecks);
+const answerHanded = unstated(doAnswer), refusalHanded = unstated(storeRefusal), biasChecksHanded = unstated(withBiasChecks);
 
 /* ---- the kinds of the world's door, its sign-ins and recipes (R16–R20), for this module's tests and every later one ---- */
 /**
@@ -221,7 +221,7 @@ let published = false;
 function bindPublished(world) {
   if (published) return;
   published = true;
-  bindPublishedPlane({ json, doAnswer, storeSilent, storeRefusal: refusalHanded, requiredArgument, STORE_SILENT_REASON, STORE_SILENT_DETAIL,
+  bindPublishedPlane({ json, doAnswer, storeSilent, storeRefusal, requiredArgument, STORE_SILENT_REASON, STORE_SILENT_DETAIL,
                        PUBLISHED_STORE: world.store.namespace() });
 }
 
@@ -534,7 +534,7 @@ async function answer(world, stub, env, page) {
     const memberRef = viaSession ? await memberRefOf(env, actor) ?? undefined : undefined;
     if (op === "airundispatch")
       return airunDispatchOp({ stub, reqBody, who: actor, at: new Date(Number(world.now())).toISOString(), trace, memberRef, storeName, cls });
-    return draftCheckOp({ op, stub, viaSession, sessMember, session: unstated(credential.token), reqBody, trace, memberRef, by: actor, viewer: sessViewer,
+    return draftCheckOp({ op, stub, viaSession, sessMember, session: credential.token, reqBody, trace, memberRef, by: actor, viewer: sessViewer,
       store: storedHanded, storeName, cls });
   }
 
@@ -596,6 +596,14 @@ async function answer(world, stub, env, page) {
   return json({ ...body, ...extra }, status);
 }
 
+/** An arm's reply that its module states as an object alone (extraction's and host-governor's `Reply`: each "only hands one on"), read as what the door's
+ *  own helpers made of it: a `Response`, or none for an op that is not the arm's. Any other reply is no answer of the door's, and is thrown.
+ *  @param {object | null} reply @returns {Response | null} */
+const responseOf = (reply) => {
+  if (reply === null || reply instanceof Response) return reply;
+  throw new Error("storeWorld: a door arm answered what the door's helpers did not make");
+};
+
 /* plane/door.mjs `gatedOp`: the admitted ops whose handler is a module's door arm, with the same stamps; undefined for the forward */
 async function gatedArm({ req, url, env, op, cls, viaSession, sessMember, sessViewer, sessIdentity, sessCaps, aiCred, storeName, stub }) {
   const store = () => stub;
@@ -607,28 +615,28 @@ async function gatedArm({ req, url, env, op, cls, viaSession, sessMember, sessVi
   if (op === "ask") return askOp({ req, url, env, viaSession, sessMember, grantMember });
   if (ACTION_DRAFT_OPS.includes(op)) return actionDraftOp({ req, url, env, op, viaSession, sessMember, sessViewer });
   if (op === "affordances")
-    return affordancesOp(url, store(), { json, doAnswer: answerHanded, storeSilent, storeRefusal: refusalHanded, gate: ACT_GATE, viewer, identity, author, by, storeName, cls });
+    return affordancesOp(url, store(), { json, doAnswer, storeSilent, storeRefusal, gate: ACT_GATE, viewer, identity, author, by, storeName, cls });
   if (QUEUE_DOOR_OPS.includes(op)) return queueOp(op, url, store, { json, doAnswer: answerHanded, storeRefusal: refusalHanded, storeSilent, gate: ACT_GATE,
     storeName, cls, viewer, member: viaSession ? sessMember : "" });
   if (op === "registeraudit") return registerAuditOp(env, store(), { json, doAnswer, storeSilent, storeRefusal, captureKey, storeName, cls });
   if (INSTANCE_SETUP_OPS.includes(op)) return instanceSetupOp(op, url, env, storeName, { cls, scratch: SCRATCH, json, doAnswer,
-    storeSilent, storeRefusal: refusalHanded, viewer });
-  if (CONNECTIONS_OPS.includes(op)) return connectionsOp(op, url, store, { json, doAnswer: answerHanded, storeRefusal: refusalHanded, storeSilent, viewer, identity });
-  if (GOVERNOR_OPS.includes(op)) return governorOpResponse(op, url, store, { json, doAnswer: answerHanded, storeRefusal: refusalHanded, storeSilent });
+    storeSilent, storeRefusal, viewer });
+  if (CONNECTIONS_OPS.includes(op)) return connectionsOp(op, url, store, { json, doAnswer, storeRefusal, storeSilent, viewer, identity });
+  if (GOVERNOR_OPS.includes(op)) return responseOf(await governorOpResponse(op, url, store, { json, doAnswer, storeRefusal, storeSilent }));
   {
     /* what the real hook hands capture's arm, `timings` and `trace` among them (control-plane's, which capture's stated handlers do not name) */
-    const handlers = { json, storeSilent: silentHanded, storeRefusal: refusalHanded, doAnswer: answerHanded, storageAbsent, requiredArgument,
+    const handlers = { json, storeSilent, storeRefusal, doAnswer, storageAbsent, requiredArgument,
       cls, member: viaSession, sessMember, storeName, key: /** @param {string} s */ (s) => captureKey(storeName, s), viewer, timings: op === "acquire" ? {} : null, trace: null,
-      readAcquired: unstated(/** @param {AcquireAnswer} answer @param {ExtractionStub} st */ (answer, st) => acquireReadingOp(answer, st, { json, storeSilent, storeRefusal: refusalHanded, doAnswer: answerHanded, storeName })) };
+      readAcquired: /** @param {AcquireAnswer} answer @param {ExtractionStub} st */ (answer, st) => acquireReadingOp(answer, st, { json, storeSilent, storeRefusal, doAnswer, storeName }) };
     const c = await captureOp(op, req, url, env, store, handlers);
     if (c) return c;
   }
-  if (EXTRACTION_OPS.includes(op)) return extractionOp(op, url, env, store, { json, storeSilent, storeRefusal: refusalHanded, doAnswer: answerHanded, storageAbsent,
-    requiredArgument, cls, session: viaSession, caps: sessCaps, viewer, author, storeName });
-  if (op === "pagetranscribe") return pageTranscribeOp(url, env, store(), { json, storeSilent, storeRefusal: refusalHanded, doAnswer: answerHanded, storageAbsent,
-    requiredArgument, cls, session: viaSession, caps: sessCaps, viewer, author, storeName, trace: null, memberRef: null });
-  if (op === "attest") return attestOp(req, env, store(), { json, doAnswer: answerHanded, storageAbsent, captureKey, storeName, cls });
-  if (op === "monitor") return monitorOp(req, store(), { json, storeSilent, storeRefusal: refusalHanded, requiredArgument, doAnswer, viaSession, sessViewer, storeName, cls });
+  if (EXTRACTION_OPS.includes(op)) return responseOf(await extractionOp(op, url, env, store, { json, storeSilent, storeRefusal, doAnswer, storageAbsent,
+    requiredArgument, cls, session: viaSession, caps: sessCaps, viewer, author, storeName }));
+  if (op === "pagetranscribe") return responseOf(await pageTranscribeOp(url, env, store(), { json, storeSilent, storeRefusal, doAnswer, storageAbsent,
+    requiredArgument, cls, session: viaSession, caps: sessCaps, viewer, author, storeName, trace: null, memberRef: null }));
+  if (op === "attest") return attestOp(req, env, store(), { json, doAnswer, storageAbsent, captureKey, storeName, cls });
+  if (op === "monitor") return monitorOp(req, store(), { json, storeSilent, storeRefusal, requiredArgument, doAnswer, viaSession, sessViewer, storeName, cls });
   return ratificationOp(op, req, stub, { env, json, doAnswer, storeSilent, storeRefusal, storeName, cls, aiCred, viaSession,
     sessViewer, sessRights: {}, withBiasChecks: biasChecksHanded, STORE_SILENT_REASON, STORE_SILENT_DETAIL });
 }
@@ -669,12 +677,12 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
   if (PUBLIC_DOOR_READS.includes(op)) {
     const clean = new URL(url);
     for (const k of ["grant", "session", ...(OP_STAMPS[op] || [])]) clean.searchParams.delete(k);
-    return publicReadDoorRead(op, clean, env, stub, { json, requiredArgument, storeSilent, storeRefusal: refusalHanded, doAnswer });
+    return publicReadDoorRead(op, clean, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer });
   }
-  { const pr = await publicReadDoorOp(op, url, env, stub, { json, requiredArgument, storeSilent, storeRefusal: refusalHanded, doAnswer }); if (pr) return pr; }
-  { const pd = await publicationDoorOp(op, url, stub, { json, storeSilent: silentHanded, storeRefusal: refusalHanded, doAnswer: answerHanded, sha256Hex, NS_RATIFY, caseRatifyStatement,
+  { const pr = await publicReadDoorOp(op, url, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer }); if (pr) return pr; }
+  { const pd = await publicationDoorOp(op, url, stub, { json, storeSilent, storeRefusal, doAnswer, sha256Hex, NS_RATIFY, caseRatifyStatement,
       readerOf: () => unstated(caseReader(url, env, "bio", presentedAi.cred, credential)), body: () => req.clone().json() }); if (pd) return pd; }
-  { const knocked = await doorbellPublicOp(op, req, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer: answerHanded, country }); if (knocked) return knocked; }
+  { const knocked = await doorbellPublicOp(op, req, env, stub, { json, requiredArgument, storeSilent, storeRefusal, doAnswer, country }); if (knocked) return knocked; }
   if (op === "bootstrap") {
     let caller = null;
     try {
@@ -685,7 +693,7 @@ async function publicAnswer({ world, stub, env, page, op, req, reqBody, credenti
         if (reader.cls === "admin" || viewer) caller = { ...(reader.cls === "admin" ? { cls: "admin" } : {}), ...(viewer ? { viewer } : {}) };
       }
     } catch { caller = null; }
-    return bootstrapOp(url, env, unstated(await fingerprint(env.ADMIN_TOKEN)), { stub, json, storeSilent, storeRefusal: refusalHanded, doAnswer, caller });
+    return bootstrapOp(url, env, unstated(await fingerprint(env.ADMIN_TOKEN)), { stub, json, storeSilent, storeRefusal, doAnswer, caller });
   }
   /* any other public store route: innerRequest with no caller, a presented secret's digest its one stamp (R23) */
   const bySecret = credential.secret !== null;
@@ -832,11 +840,12 @@ export async function signIn(world, handle, { admin = false, capabilities = null
 }
 
 /** R18: `bootOf(world, as)` → `{door, session, now}` for interface-shell's `boot({screens, door, session, now})`: `now` is the world's clock
- *  (`world.now()`) when it is called, at which a booter starts the page's clock, so the session the world signed in and the page run on one clock. */
-/** @param {World} world @param {(Presenter & {readonly session: SessionRecord}) | null} as @returns {{door: (req: WorldRequest) => Promise<WorldAnswer>, session: SessionRecord | null, now: number}} */
+ *  (`world.now()`) when it is called, at which a booter starts the page's clock, so the session the world signed in and the page run on one clock;
+ *  none (`null`, which `boot` reads as the real clock) where a test removed the world's pin. */
+/** @param {World} world @param {(Presenter & {readonly session: SessionRecord}) | null} as @returns {{door: (req: WorldRequest) => Promise<WorldAnswer>, session: SessionRecord | null, now: number | null}} */
 export function bootOf(world, as) {
   const door = doorOf(world);
-  return { door: (req) => door(req, as), session: as ? as.session : null, now: unstated(world.now()) };
+  return { door: (req) => door(req, as), session: as ? as.session : null, now: world.now() ?? null };
 }
 
 /** R18 (K5178; SCREENS-INQUIRY #29 J42 (f)): `routeOf(world, as)` → a Playwright route handler for the page's `/api/` requests, answering each from the world's door as `as`

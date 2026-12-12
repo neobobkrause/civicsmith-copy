@@ -144,13 +144,16 @@ test("R18: bootOf answers the door bound to the member, the session record inter
   assert.deepEqual(Object.keys(b).sort(), ["door", "now", "session"]);
   assert.deepEqual(b.session, ruth.session);
   /* `now` is the world's clock when bootOf is called (where the world signed ruth in), not the real one; control: it moves with the world */
-  assert.equal(b.now, w.now());
+  const at = Number(w.now());
+  assert.equal(b.now, at);
   await w.tick(60_000);
-  assert.equal(bootOf(w, ruth).now, b.now + 60_000);
+  assert.equal(bootOf(w, ruth).now, at + 60_000);
   const who = await b.door({ url: "/api/?op=whoami", op: "whoami", query: { op: "whoami" }, headers: {}, init: {}, method: "GET" });
   assert.equal(resultOf(who).member, "ruth");
   assert.deepEqual(w.boot(ruth).session, ruth.session);
   assert.equal(bootOf(w, null).session, null);
+  /* bound: a world whose pin a test removed has no clock to start the page at, and `now` is none (`null`, which interface-shell's boot reads as the real clock) */
+  assert.equal(bootOf({ ...w, now: () => undefined }, ruth).now, null);
 });
 
 test("R19: the recipes perform real acts and answer what the acts answered", async () => {

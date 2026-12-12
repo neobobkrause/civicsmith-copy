@@ -62,7 +62,7 @@ const DRAFT_INTERNAL = Object.freeze(["ok", "grant", "suggestions", "read", "usa
  *  @typedef {Object} TextCheckAsk
  *  @property {typeof TEXT_CHECK} op
  *  @property {string | null | undefined} member
- *  @property {string} session
+ *  @property {string | null} session the presented session token, none where the caller presented none
  *  @property {{} | null} text
  *  @property {string | undefined} trace
  *  @property {string | undefined} memberRef
@@ -72,7 +72,7 @@ const DRAFT_INTERNAL = Object.freeze(["ok", "grant", "suggestions", "read", "usa
  *  @typedef {Object} TranslateAsk
  *  @property {typeof READ_TRANSLATE} op
  *  @property {string | null | undefined} member
- *  @property {string} session
+ *  @property {string | null} session the presented session token, none where the caller presented none
  *  @property {{} | null} subject
  *  @property {{} | null} language
  *  @property {string | undefined} trace
@@ -92,7 +92,7 @@ const DRAFT_INTERNAL = Object.freeze(["ok", "grant", "suggestions", "read", "usa
  *  @property {DraftStub} stub
  *  @property {boolean | undefined} viaSession
  *  @property {string | null | undefined} sessMember
- *  @property {string} session the presented session token
+ *  @property {string | null} session the presented session token (admission's presented credential's `token`), none where the caller presented none
  *  @property {unknown} reqBody the request's parsed body, read for `text`, `subject` and `language` alone
  *  @property {string | undefined} [trace]
  *  @property {string | undefined} [memberRef]
@@ -199,7 +199,7 @@ function shapedOf(op, drafted, status) {
 
 /** R28 (was `control-plane` R57, R90, R93; `draft.mjs` `checkedDraft`'s two arms): `op=textcheck` and `op=readtranslate`, a draft with no owner
  *  before it. Only a member's session asks (`viaSession`); the object's `draft` is asked with the body's `text`, or `subject` and `language`
- *  alone. `session` is the presented session token, `by` the stamp `tokenRefusedSeen` names, `viewer` the session's viewer (the day the
+ *  alone. `session` is the presented session token (none where none was presented, handed on as it is), `by` the stamp `tokenRefusedSeen` names, `viewer` the session's viewer (the day the
  *  draft is counted to), `store(path, init)` the store's answered call (`doAnswer` over the object).
  *  @param {DraftCheckArgs} args
  *  @returns {Promise<Response>} */
