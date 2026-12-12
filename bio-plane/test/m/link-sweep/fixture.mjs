@@ -1,9 +1,10 @@
 /* link-sweep over the modules it uses, each the real one where it writes or reads the record (record-core, membership,
-   promotion, capture, observation-log, and provenance's tables through capture's own instance), on a real SQLite
+   promotion, provenance, capture, observation-log), on a real SQLite
    database (node:sqlite) standing in for a Durable Object's storage, under the real `monitoring` (its R65 `sweepHost`, R66
    `registerSweep`). What stands in, and why: monitoring's own later readers it is handed (intent, publication) are
    absent, since no sweep reads them; project-stage's R1 (`stages` maps a
-   project to its stage, for R4's closed test); the host governor, which records every call; the evidence bucket, an
+   project to its stage, for R4's closed test); the host governor, host-governor's own class with its admission, its report
+   and its held read replaced, which records every call and admits at once; the evidence bucket, an
    in-memory R2 stand-in. A test scripts capture's `acquire` on the instance where it says so. Every test drives
    `link-sweep` at its interface. */
 import { DatabaseSync } from "node:sqlite";
@@ -12,6 +13,8 @@ import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { promotionOf } from "../../../src/promotion/index.mjs";
 import { observationLogOf } from "../../../src/observation-log/index.mjs";
+import { provenanceOf } from "../../../src/provenance/index.mjs";
+import { HostGovernor, GOVERNOR } from "../../../src/host-governor/index.mjs";
 import { captureOf } from "../../../src/capture/index.mjs";
 import { acquireRefusals } from "../acquisition/fixtures.mjs";
 import { captureRequestsOf } from "../../../src/capture-requests/index.mjs";
@@ -50,13 +53,6 @@ const unstated = (v) => v;
 /** An object the bucket holds, as `get` answers it. @typedef {{key: string, size: number, arrayBuffer: () => Promise<ArrayBuffer>}} HeldObject */
 /** The evidence bucket stand-in, record-core's `EvidenceBucket` (the R2 binding's shape, no multipart upload), with what it
  *  holds by key. @typedef {EvidenceBucket & {held: Map<string, Uint8Array>}} TestBucket */
-/**
- * The host governor stand-in as capture reaches it: every call recorded, each admitted at once.
- * @typedef {Object} GovernorStandIn
- * @property {Array<ReadonlyArray<unknown>>} calls each call, its name then what it was handed
- * @property {(q: {host: unknown}) => {admitted: true, wait_ms: number}} governorAdmit
- * @property {(r: {host: unknown, status: unknown}) => {recorded: true}} governorReport
- */
 /** What the module's scope check (R12) answers: why an address is refused, or the sweep's scope.
  *  @typedef {{ok: false, reason: string, detail?: string, scope?: undefined} | {ok: true, scope: string[], reason?: undefined, detail?: undefined}} ScopeAnswer */
 /** The scope check the module registers with capture-requests (R12; capture-requests R45), as a test calls it.
@@ -141,13 +137,22 @@ export function bucket() {
   };
 }
 
-/** host-governor as capture reaches it, every call recorded. @returns {GovernorStandIn} */
-export function governor() {
-  /** @type {Array<ReadonlyArray<unknown>>} */
-  const calls = [];
-  return { calls, governorAdmit({ host }) { calls.push(["admit", host]); return { admitted: true, wait_ms: 0 }; },
-           governorReport(r) { calls.push(["report", r.host, r.status]); return { recorded: true }; } };
+/** The host governor stand-in, as capture, capture-requests and monitoring reach host-governor's: its own class over no
+ *  storage, with every admission and report recorded and admitted at once, and no host ever held. */
+export class GovernorStandIn extends HostGovernor {
+  /** Each call, its name then what it was handed. @type {Array<ReadonlyArray<unknown>>} */
+  calls = [];
+  /** Admitted with no wait, at host-governor's default appetite (its R3, R6).
+   *  @param {{readonly host?: unknown} | null | undefined} q @returns {{admitted: true, wait_ms: number, appetite_per_min: number}} */
+  governorAdmit(q) { this.calls.push(["admit", q?.host]); return { admitted: true, wait_ms: 0, appetite_per_min: GOVERNOR.defaultAppetitePerMin }; }
+  /** Recorded as nothing, whatever the status (host-governor R10's answer).
+   *  @param {{readonly host?: unknown, readonly status?: unknown} | null | undefined} r @returns {{recorded: true, ignored: number}} */
+  governorReport(r) { this.calls.push(["report", r?.host, r?.status]); return { recorded: true, ignored: Number(r?.status) || 0 }; }
+  /** @returns {boolean} never: the stand-in holds no host */
+  isHeld() { return false; }
 }
+/** host-governor as capture reaches it, every call recorded. @returns {GovernorStandIn} */
+export function governor() { return new GovernorStandIn(); }
 
 /** The real capture-requests (its R45 slot answers `registerSweepScope(module, fn)`: one registration whoever makes it),
  *  wrapped only to record what it accepted, so a test reaches the registered check.
@@ -205,26 +210,25 @@ export function world({ evidence = true, captureRequests = undefined } = {}) {
   const promotion = promotionOf(host, { record, membership, now: () => new Date(clock.ms).toISOString() });
   promotion.registerFact("producingGroup", "instance-setup", () => "test-group");
   const gov = governor();
-  const capture = captureOf(host, { record, env: {}, governor: gov });
+  /* provenance's own instance on this host (its tables: register, captured_locators), the one capture is handed */
+  const provenance = provenanceOf(host, { record, membership, promotion });
+  const capture = captureOf(host, { record, env: {}, governor: gov, provenance });
   capture.migrate();
-  /* provenance's tables (register, captured_locators), through the instance capture reaches */
-  capture.provenance.migrate();
-  const obs = observationLogOf(host, { record, membership, provenance: capture.provenance, extraction: null });
+  provenance.migrate();
+  const obs = observationLogOf(host, { record, membership, provenance, extraction: null });
   obs.migrate();
   /** @type {{[project: string]: string}} */
   const stages = {};
   /** @type {ProjectStageStandIn} */
   const projectStage = { calls: [], projectStage(a) { this.calls.push(a); return { project: a.project, stage: stages[a.project] ?? "forming" }; } };
   const recorded = () => {
-    /* the governor stand-in is not host-governor's HostGovernor (it records, and admits at once): its kind is left unstated
-       where it is handed (ARCH, PR 2039) */
-    const real = captureRequestsOf(host, { record, capture, governor: unstated(gov), promotion, observations: obs });
+    const real = captureRequestsOf(host, { record, capture, governor: gov, promotion, observations: obs });
     real.migrate();
     return recordingCaptureRequests(real);
   };
   const cr = captureRequests === undefined ? recorded() : captureRequests;
   const mon = monitoringOf(host, { record, membership, promotion, capture, observationLog: obs, governor: gov, env: {},
-    now: () => clock.ms, intent: null, publication: null, projectStage });
+    now: () => clock.ms, intent: null, publication: null });
   /* the project-stage stand-in and the recording capture-requests are not the providers' own kinds (each records its calls): each
      kind is left unstated where it is handed (ARCH, PR 2039) */
   /** @type {LinkSweep} */
@@ -232,7 +236,7 @@ export function world({ evidence = true, captureRequests = undefined } = {}) {
     captureRequests: cr ? unstated(cr) : undefined, now: () => clock.ms });
   let n = 0;
   const w = {
-    st, host, record, membership, promotion, capture, obs, gov, bkt, s, mon, clock, stages, projectStage, captureRequests: cr,
+    st, host, record, membership, promotion, provenance, capture, obs, gov, bkt, s, mon, clock, stages, projectStage, captureRequests: cr,
     /** @param {string} q @param {...unknown} x @returns {StoredRow[]} */
     rows: (q, ...x) => [...st.sql.exec(q, ...x)],
     /** @param {string} id @returns {string | null} */
