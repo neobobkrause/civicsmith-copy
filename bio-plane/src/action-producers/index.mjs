@@ -85,8 +85,8 @@ export { ACTION_KEYS, WORDS_CANON, KEPT } from "./words.mjs";
 /**
  * queue R7: the homes of an item's subjects: `determined` with the cases above them (`ungrouped` when none), or
  * `undetermined` for the `reasons` named (`out_of_view`, `depth_bound`); `depth_bound` the walk's bound.
- * @typedef {{state: string, ungrouped: boolean, reasons: string[], depth_bound: number | null,
- *   ancestors: HomeCase[]}} Homes
+ * @typedef {{state: string, ungrouped: boolean, readonly reasons: readonly string[], depth_bound: number | null,
+ *   readonly ancestors: readonly HomeCase[]}} Homes
  */
 /** queue R7's walk, as queue-producers R8 hands it in: the homes of the subjects named. @typedef {(subjectIds: string[]) => Homes} HomesOf */
 /** queue R12: an act offered on an item, as queue makes it (decorated by `affordances`, its R17). @typedef {{readonly id: string}} QueueOption */
