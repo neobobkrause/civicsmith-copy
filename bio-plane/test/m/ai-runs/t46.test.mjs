@@ -280,6 +280,7 @@ test("R18 (T47) controls: a `credential` in the request changes nothing and is n
   const credsBefore = runCreds(k.w).length;
   const r = await k.w.runs.dispatchMemberRun({ run: "R1", by: "member:ann" });
   const kept = k.w.credentials.aiRunCredentialMint({ member: "member:ann", run: "R1", writes: ["airuntick"] });
+  assert.ok(kept && "code" in kept, "the mint refused");
   assert.equal(kept.code, "AI_KEPT_AWAY");
   assert.deepEqual([r.found, r.dispatched, r.code, r.check, r.translation], [true, false, kept.code, kept.check, kept.translation]);
   assert.equal(k.w.dump(), before, "nothing written");
@@ -289,7 +290,7 @@ test("R18 (T47) controls: a `credential` in the request changes nothing and is n
      unchanged, nothing sent, nothing written */
   const mAw = agentWorker();
   const m = await memberWorld(mAw);
-  const refusal = { ok: false, reason: "AI_KEPT_AWAY", code: "AI_KEPT_AWAY", check: kept.check, translation: kept.translation,
+  const refusal = { ok: /** @type {false} */ (false), reason: "AI_KEPT_AWAY", code: "AI_KEPT_AWAY", check: kept.check, translation: kept.translation,
                     detail: "kept away" };
   m.w.credentials.aiRunCredentialMint = () => refusal;
   const mb = m.w.dump();
@@ -299,7 +300,7 @@ test("R18 (T47) controls: a `credential` in the request changes nothing and is n
   assert.equal(m.w.dump(), mb);
   assert.equal(mAw.calls.length, 0, "nothing sent");
   /* a mint that throws, or answers nothing */
-  for (const broken of [() => { throw new Error("store gone"); }, () => undefined]) {
+  for (const broken of [() => { throw new Error("store gone"); }, () => null]) {
     const xAw = agentWorker();
     const x = await memberWorld(xAw);
     x.w.credentials.aiRunCredentialMint = broken;

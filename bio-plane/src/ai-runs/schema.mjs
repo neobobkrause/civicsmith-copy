@@ -14,7 +14,10 @@ export const AI_RUNS_ADDED_COLUMNS = Object.freeze(["lens_at_open", "rerun_of", 
   /* R78 (T46): the test-instance exception's label a run was admitted under, JSON; NULL for a run the bar admitted */
   "untested",
   /* R89 (T50): the project a run was opened in, recorded at the open and never changed; NULL for a run opened with none */
-  "project"]);
+  "project",
+  /* question-explorer R3 (ai-use R3, R6): an exploring run's use (`explore`; NULL is `run`) and its enabling label, JSON,
+     recorded at the open and never changed; NULL for every other run */
+  "run_use", "enabled_by"]);
 
 /** @type {string} */
 export const AI_RUNS_SCHEMA = `
@@ -84,7 +87,11 @@ CREATE TABLE IF NOT EXISTS ai_runs (
   untested              TEXT,
   -- R89 (T50; N1186): the project the run was opened in (for a project context, that project), fixed at the open and
   -- never changed; the segment credential of a member's dispatch carries it (credentials R79). NULL when none.
-  project               TEXT
+  project               TEXT,
+  -- question-explorer R3: an exploring run's use ('explore'; NULL is 'run') and its enabling label (ai-use R6), JSON,
+  -- recorded at the open and never changed; NULL for every other run.
+  run_use               TEXT,
+  enabled_by            TEXT
 );
 CREATE INDEX IF NOT EXISTS ai_runs_expires ON ai_runs(status, expires);
 CREATE INDEX IF NOT EXISTS ai_runs_context ON ai_runs(context_id);
