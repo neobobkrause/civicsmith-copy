@@ -163,7 +163,7 @@ test("R2 (C40): after reattest the pre-flight counts a late timestamp as the att
 
 test("R2, R23: captureFacts never throws â€” a failed grade, attestation, late or account read states less, never more", () => {
   const boom = () => { throw new Error("down"); };
-  const w = world({ deps: { provenance: { captureGrade: boom, registeredFor: boom, partsNamed: boom }, attestation: { attestationsOf: boom },
+  const w = world({ deps: { provenance: { captureGrade: boom, partsNamed: boom }, attestation: { attestationsOf: boom },
                             capture: { lateAttestationsOf: boom, captureAccountsOf: boom } } });
   assert.deepEqual(w.cd.captureFacts("e".repeat(64)), { capture: "e".repeat(64), grade: null, grade_basis: null, grade_why: null,
     co_attested: false, missing: ["timestamp", "co_archive"], timestamp_at: null, co_archive: null, late: false, timestamp_late: false, late_words: null, accounts_read: [] });
@@ -294,15 +294,21 @@ test("R4: sourcesStated states, for a capture given to the group, only what sour
   assert.match(String(rows[0]?.stated), /^Withheld: /);
   assert.deepEqual([...w.cd.withheldOf(rows)], [k]);
   /* a name disclosed and consented for the public is stated, with its basis; an attribute not consented is not */
-  const sourceId = w.sources.sourceOf({ captureSha: k, viewer: V("alice") }).sourceId;
+  const of = w.sources.sourceOf({ captureSha: k, viewer: V("alice") });
+  /* a source stands behind the knocked capture: a refusal (`NoSuchSource`, `MintExhausted`) names none */
+  assert.ok(of.ok === true, JSON.stringify(of).slice(0, 300));
+  const sourceId = of.sourceId;
   const name = w.sources.recordDisclosure({ source: sourceId, revealed: { kind: "name", value: "Pat Q. Example" }, how: "self",
                                             knownTo: "group", evidence: "told to alice", sight: ["alice"], by: "alice" });
   const role = w.sources.recordDisclosure({ source: sourceId, revealed: { kind: "attribute", attribute: "role", value: "clerk" },
                                             how: "self", knownTo: "group", evidence: "told to alice", sight: ["alice"], by: "alice" });
-  assert.equal(name.ok && role.ok, true);
+  assert.ok(name.ok && role.ok);
   assert.equal(w.sources.recordConsent({ source: sourceId, entry: name.entry, audience: "public", evidence: "a signed note",
                                          by: "alice" }).ok, true);
-  const entry = w.sources.publishableAt({ source: sourceId, audience: "public" }).entries;
+  const publishable = w.sources.publishableAt({ source: sourceId, audience: "public" });
+  /* publishable at the public: a refusal (`NoSuchSource`, `Refusal`) holds no entries */
+  assert.ok(publishable.ok === true, JSON.stringify(publishable).slice(0, 300));
+  const entry = publishable.entries;
   const named = w.cd.sourcesStated([k, k, f], V("alice"));
   assert.deepEqual(named, [{ capture: k, stated: sourceStatement(entry[0]), basis: "consent" }], "each statement once");
   assert.match(String(named[0]?.stated), /Pat Q\. Example/);
@@ -318,7 +324,8 @@ test("R4, R18, R23: a source read that fails or throws states the Withheld row â
   /** @type {SourcesServices[]} */
   const failing = [{ sourceOf: () => { throw new Error("down"); }, publishableAt: unasked },
                          { sourceOf: () => null, publishableAt: unasked },
-                         { sourceOf: () => ({ ok: true, sourceId: "S1", source: { receipt: { sha256: "r".repeat(64), received: T0 } } }),
+                         { sourceOf: () => ({ ok: true, captureSha: k, sourceId: "S1", history: [], source: { kind: "knocker", named: false, pseudonym: null,
+                                                                                    receipt: { knock_id: "K1", sha256: "r".repeat(64), bytes: 1, received: T0 } } }),
                            publishableAt: () => { throw new Error("down"); } }];
   for (const sources of failing) {
     const w = world({ deps: { sources } });

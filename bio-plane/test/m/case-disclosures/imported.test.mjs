@@ -216,6 +216,8 @@ test("R13 (real case-import): the accepted_work row states, from acceptanceOf an
   const a = w.cd.acceptedWorkJudged(refs, V("alice"));
   assert.deepEqual(a.refusals, []);
   const acc = w.imports.acceptanceOf({ import: imp, edition: 1, finding: THEIRS1 });
+  /* the acceptance in force, or null for none (case-import's `AcceptanceFor | null`) */
+  assert.ok(acc, "an acceptance in force");
   assert.deepEqual(a.rows.map((x) => [x.member, x.ref, x.group, x.case, x.edition, x.finding, x.manifest_sha, x.result, x.accepted_by, x.accepted_at, x.reason]),
     [[Q, ref, SOURCE, CASE, 1, THEIRS1, cf.manifestSha, "recreated", acc.by, acc.at, "We recreated it whole and read it."]]);
   assert.equal(JSON.stringify(a.rows).includes("every passage"), false);

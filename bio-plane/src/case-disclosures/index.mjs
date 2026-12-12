@@ -104,13 +104,17 @@ import { word, localize } from "../setup-words/index.mjs";
 /** @import { Shown, State, ContradictionHost } from "../contradiction/index.mjs" */
 /** @import { CaptureGrade, PartsNamed } from "../provenance/index.mjs" */
 /** @import { AttestationsAnswer } from "../attestation/index.mjs" */
+/** @import { LateAttestationRow, CaptureAccountsAnswer } from "../capture/index.mjs" */
+/** @import { SourceOfAnswer, PublishableAnswer } from "../sources/index.mjs" */
+/** @import { ImportedCaseAnswer, AcceptanceFor } from "../case-import/index.mjs" */
+/** @import { LineItem, MoneyItem, PersonAnswer } from "../people/index.mjs" */
 /** @import { UnitsPage } from "../extraction/index.mjs" */
 /** @import { ReadEntityAnswer } from "../entities/index.mjs" */
 /** @import { CarriageHost } from "../case-carriage/index.mjs" */
 /** @import { ZoneRead, RetrievalHost } from "../retrieval/index.mjs" */
 /** @import { DisclosureCode } from "./checks.mjs" */
 /** @import { BiasApplication } from "../inquiry-grammar/grammar.mjs" */
-/** @import { ChainIo, ChainRef, ChainFinding, Material, HeldFacts, PhotoRead, DocumentRead, ObscuredRead, RefusedRead, RegisteredPart, RowMaterial, MaterialKind, PhotoState } from "./materials.mjs" */
+/** @import { ChainIo, ChainRef, ChainFinding, Material, HeldFacts, PhotoRead, DocumentRead, ObscuredRead, RefusedRead, RowMaterial, MaterialKind, PhotoState } from "./materials.mjs" */
 /** @import { PhotoMark } from "../case-carriage/index.mjs" */
 /** @import { CaptureFacts, CaptureGradeFacts, CaptureRow, SourceRow, MethodVersions, TensionEntry, TensionSide, UnreadLegs } from "./document.mjs" */
 /** @import { AcceptanceRead, EditionRead, FoundRead, FlagsRead, EditionRef, FlagListed, FlagsFailed, AcceptedWorkRow, BadCompleteness } from "./accepted.mjs" */
@@ -138,36 +142,23 @@ import { word, localize } from "../setup-words/index.mjs";
 /** What this module asks of `contradiction` (R1).
  *  @typedef {{unresolvedRecordOn(args: {finding: string, sha: string | null, viewer: unknown}): RecordOnRead | null}} ContradictionServices */
 /** What this module asks of `provenance` (R2, R6, R34).
- *  @typedef {{captureGrade(captureSha: string): CaptureGrade | null, registeredFor(bundleId: Cell): readonly RegisteredPart[],
+ *  @typedef {{captureGrade(captureSha: string): CaptureGrade | null,
  *    partsNamed(bundleId: Cell, sha: Cell): PartsNamed}} ProvenanceServices */
 /** What this module asks of `attestation` (R2). @typedef {{attestationsOf(captureSha: string): AttestationsAnswer | null}} AttestationServices */
-/** R2: one late attestation `capture` R68 recorded, as that module answers it (it states no kind of its own yet).
- *  @typedef {{kind?: JsonValue, ok?: JsonValue, at?: JsonValue, matches?: JsonValue, archived_locator?: JsonValue} | null} LateAttestationRead */
-/** R2: `capture.lateAttestationsOf`'s answer. @typedef {{late_attestations?: readonly LateAttestationRead[]}} LateRead */
-/** R8, R29: one actor recorded as capturing a capture. @typedef {{actor?: JsonValue, at?: JsonValue} | null} ActorRead */
-/** R2: one signed account of a capture. @typedef {{by?: JsonValue, at?: JsonValue, text?: JsonValue, signature?: JsonValue}} AccountRead */
-/** R2, R8: `capture.captureAccountsOf`'s answer. @typedef {{actors?: readonly ActorRead[], accounts?: readonly AccountRead[]}} AccountsRead */
-/** What this module asks of `capture` (R2, R8, R29): its late attestations and signed accounts.
- *  @typedef {{lateAttestationsOf(captureSha: string): LateRead | null,
- *    captureAccountsOf(captureSha: string, opts?: {viewer?: unknown}): AccountsRead | null}} CaptureServices */
+/** What this module asks of `capture` (R2, R8, R29): its late attestations (its R68) and signed accounts (its R69),
+ *  each answer as capture states it.
+ *  @typedef {{lateAttestationsOf(captureSha: string): {captureSha: string | null, late_attestations: LateAttestationRow[]} | null,
+ *    captureAccountsOf(captureSha: string, opts?: {viewer?: string | null}): CaptureAccountsAnswer | null}} CaptureServices */
 /** R4: a received capture's receipt, as `sources.sourceOf` answers it. @typedef {{sha256?: JsonValue, received?: JsonValue}} ReceiptRead */
-/** R4: a source standing behind a capture. @typedef {{sourceId?: JsonValue, source?: {receipt?: ReceiptRead | null} | null}} SourceEntryRead */
-/** R4: `sources.sourceOf`'s answer, as this module reads it.
- *  @typedef {SourceEntryRead & {ok?: boolean, reason?: string, sources?: readonly SourceEntryRead[]}} SourceOfRead */
-/** R4: one entry `sources.publishableAt` answers. @typedef {{basis?: string | null}} PublishableEntry */
-/** R4: `sources.publishableAt`'s answer. @typedef {{ok?: boolean, entries?: readonly PublishableEntry[]}} PublishableRead */
-/** What this module asks of `sources` (R4).
- *  @typedef {{sourceOf(args: {captureSha: string, viewer: unknown}): SourceOfRead | null,
- *    publishableAt(args: {source: JsonValue | undefined, audience: string}): PublishableRead | null}} SourcesServices */
+/** What this module asks of `sources` (R4), each answer as sources states it.
+ *  @typedef {{sourceOf(args: {captureSha: string, viewer: unknown}): SourceOfAnswer | null,
+ *    publishableAt(args: {source: string, audience: string}): PublishableAnswer | null}} SourcesServices */
 /** What this module asks of `extraction` (R6, R15). @typedef {{unitsOf(captureSha: Cell, opts?: {after?: unknown, maxBytes?: unknown}): UnitsPage | null}} ExtractionServices */
 /** R7: a fact as `promotion` answers it, as this module reads it. @typedef {{ok?: boolean, value?: unknown}} FactRead */
 /** What this module asks of `promotion` (R7's group row). @typedef {{fact(name: string, ...args: unknown[]): FactRead | null}} PromotionServices */
-/** R13: an imported edition as `case-import.importedCase` answers it (it states no kind of its own yet).
- *  @typedef {{ok?: JsonValue, group?: JsonValue, case?: JsonValue,
- *    edition?: {edition?: JsonValue, manifest_sha?: JsonValue, findings?: readonly FoundRead[]} | null}} ImportedRead */
-/** What this module asks of `case-import` (R13, R14).
- *  @typedef {{importedCase(args: {import: string, edition: number, viewer: unknown}): ImportedRead | null,
- *    acceptanceOf(args: {import: string, edition: number, finding: string}): AcceptanceRead | null,
+/** What this module asks of `case-import` (R13, R14): `importedCase` and `acceptanceOf` as case-import states them.
+ *  @typedef {{importedCase(args: {import: string, edition: number, viewer: unknown}): ImportedCaseAnswer | null,
+ *    acceptanceOf(args: {import: string, edition: number, finding: string}): AcceptanceFor | null,
  *    openFlagsOn(args: {import: string, edition: number}): FlagsRead}} CaseImportServices */
 /** What this module asks of `entities` (R24). @typedef {{readEntity(args: {entityId: string, viewer: unknown}): ReadEntityAnswer | null}} EntitiesServices */
 /** R24: a timeline item's participant. @typedef {{superseded?: unknown, entity_id?: JsonValue, role?: JsonValue} | null} ParticipantRead */
@@ -187,16 +178,14 @@ import { word, localize } from "../setup-words/index.mjs";
 /** What this module asks of `money` (R24). @typedef {{readFact(args: {factId: string, viewer: unknown}): MoneyFactRead | null}} MoneyServices */
 /** R24: `people.identityOf`'s answer, as that module answers it (it states no kind of its own yet).
  *  @typedef {{ok?: JsonValue, found?: JsonValue, state?: JsonValue, members?: readonly ({entity_id?: JsonValue} | string | null)[]}} IdentityRead */
-/** R25: `people.interestsOf`'s answer. @typedef {{ok?: JsonValue, interests?: readonly ({line_id?: JsonValue} | null)[] | null,
- *  money?: readonly ({fact_id?: JsonValue} | null)[] | null}} InterestsRead */
-/** R26: one fact `people.personAt` answers. @typedef {{publishable?: JsonValue, value?: JsonValue} | null} PersonFactRead */
-/** R26: `people.personAt`'s answer. @typedef {{ok?: JsonValue, facts?: readonly PersonFactRead[] | null, undetermined?: readonly PersonFactRead[] | null}} PersonAtRead */
+/** R25: `people.interestsOf`'s answer, its lines and money facts as people states them (it names no kind for the whole).
+ *  @typedef {{ok?: JsonValue, interests?: readonly (LineItem | null)[] | null, money?: readonly (MoneyItem | null)[] | null}} InterestsRead */
 /** R27: one tie a signer declared. @typedef {{attribution?: string | null, entity: JsonValue, kind: JsonValue}} TieRead */
 /** R27: `people.tiesConcerning`'s answer. @typedef {{ok?: JsonValue, reason?: JsonValue, ties?: readonly TieRead[]}} TiesRead */
 /** What this module asks of `people` (R24–R27).
  *  @typedef {{identityOf(args: {entityId: string, viewer: unknown}): IdentityRead | null,
  *    interestsOf(args: {entityId: string, viewer: unknown}): InterestsRead | null,
- *    personAt(args: {entityId: string, at: string, viewer: unknown}): PersonAtRead | null,
+ *    personAt(args: {entityId: string, at: string, viewer: unknown}): PersonAnswer | null,
  *    tiesConcerning(args: {entities: string[], member: string, viewer: string}): TiesRead | null}} PeopleServices */
 /** R27: a member's cover and handle. @typedef {{cover?: JsonValue, handle?: JsonValue}} MemberFactsRead */
 /** What this module asks of `membership` (R27). @typedef {{memberFacts(memberId: string): MemberFactsRead | null}} MembershipServices */
@@ -340,6 +329,10 @@ import { word, localize } from "../setup-words/index.mjs";
  *    flags?: {open?: readonly FlagOpen[], byFlag?: Map<string, {words?: string | null}>} | null, withheld?: ReadonlySet<Cell>,
  *    attributionOf?: ReadonlyMap<Cell, AttributionRead>, project?: JsonValue, author?: string | null, at?: string | null}} BlocksArgs */
 
+/* A value handed on as read, its kind left unstated where the kind it is handed to cannot yet carry the provider's
+   stated kind (ARCH, "A conversion leaves unstated what a provider cannot yet take"); each use names what it waits on. */
+/** @param v */
+const unstated = (v) => v;
 const NO_ANSWER = localize("case-disclosures.why.no_answer", "no answer");
 /** A value a caller hands in, read member by member (ARCH: unknown values a module reads from its own channel, case 4).
  *  @typedef {{readonly [member: string]: unknown}} Entry */
@@ -432,7 +425,7 @@ export class CaseDisclosures {
   /** @returns {AttestationServices} */
   get attestation() { return this.#deps.attestation ||= attestationOf(this.#onHost()); }
   /** @returns {CaptureServices} */
-  get capture() { return this.#deps.capture ||= captureOf(this.#deps.host); }
+  get capture() { return this.#deps.capture ||= captureOf(this.#onHost()); }
   /** @returns {SourcesServices} */
   get sources() { return this.#deps.sources ||= sourcesOf(this.#onHost()); }
   /** @returns {ExtractionServices} */
@@ -442,18 +435,18 @@ export class CaseDisclosures {
   /* R13, R14: `case-import`'s reads (its R4, R9). A read that throws fails closed here: a leg on another group's
      finding is not in force (C-120.10), its flags undetermined (C-120.12). */
   /** @returns {CaseImportServices} */
-  get caseImport() { return this.#deps.caseImport ||= caseImportOf(this.#deps.host); }
+  get caseImport() { return this.#deps.caseImport ||= caseImportOf(this.#onHost()); }
   /* R24–R27 (T33-68): the people a case names, through the modules that hold them. */
   /** @returns {EntitiesServices} */
   get entities() { return this.#deps.entities ||= entitiesOf(this.#onHost()); }
   /** @returns {EventsServices} */
-  get events() { return this.#deps.events ||= eventsOf(this.#deps.host); }
+  get events() { return this.#deps.events ||= eventsOf(this.#onHost()); }
   /** @returns {LinesServices} */
   get lines() { return this.#deps.lines ||= linesOf(this.#onHost()); }
   /** @returns {MoneyServices} */
   get money() { return this.#deps.money ||= moneyOf(this.#onHost()); }
   /** @returns {PeopleServices} */
-  get people() { return this.#deps.people ||= peopleModuleOf(this.#deps.host); }
+  get people() { return this.#deps.people ||= peopleModuleOf(this.#onHost()); }
   /** @returns {MembershipServices} */
   get membership() { return this.#deps.membership ||= membershipOf(this.#onHost()); }
   /* R6, R29 (T37; N757): the marks on a photo and its copy (`case-carriage` R10); R6 (T39; N806): a member document's
@@ -513,7 +506,7 @@ export class CaseDisclosures {
         && !!this.#one(`SELECT 1 AS x FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`, id, ...gate.args),
       readFile: (b, p) => this.record.readFile(/** @type {string} a register row's bundle, as provenance R48 holds it */ (b),
                                                /** @type {string} a register row's path, as provenance R48 holds it */ (p)),
-      registeredFor: (b) => this.provenance.registeredFor(b), partsNamed: (b, sha) => this.provenance.partsNamed(b, sha),
+      partsNamed: (b, sha) => this.provenance.partsNamed(b, sha),
       unitsOf: (sha) => this.extraction.unitsOf(sha),
       sha256: (s) => createSha256().update(new TextEncoder().encode(s)).hex(), extractedTextOf,
     };
@@ -680,7 +673,9 @@ export class CaseDisclosures {
     const lateTs = lateHeld.find((a) => a && a.kind === "timestamp" && a.ok === true);
     const lateCa = lateHeld.find((a) => a && a.kind === "co_archive" && a.ok === true && a.matches !== false
                                         && a.archived_locator);
-    const ts = onTs ? { at: onTs.at ?? null, late: false } : lateTs ? { at: lateTs.at ?? null, late: true } : null;
+    /* a late timestamp's instant and an account's `by` and `at` handed on as read: capture states them as its rows hold
+       them (a `SqlValue`), which `document.mjs`'s `CaptureGradeFacts` and `AccountRow` (a JSON value) do not yet take */
+    const ts = onTs ? { at: onTs.at ?? null, late: false } : lateTs ? { at: unstated(lateTs.at ?? null), late: true } : null;
     const ca = onCa ? { locator: /** @type {string} found by its locator */ (onCa.locator), late: false }
       : lateCa ? { locator: /** @type {JsonValue} found by its archived locator */ (lateCa.archived_locator), late: true } : null;
     const accounts = acc && isList(acc.accounts) ? acc.accounts : [];
@@ -690,7 +685,7 @@ export class CaseDisclosures {
              /* C40: a timestamp made by `reattest` is the attempt it is: marked late, with when it proves the bytes existed. */
              timestamp_late: !!(ts && ts.late),
              late_words: ts && ts.late && ts.at ? localize("case-disclosures.index.late_proves", "late: proves the bytes existed by {at}, not at capture", { at: String(ts.at) }) : null,
-             accounts_read: accounts.map((a) => ({ by: a.by ?? null, at: a.at ?? null, text: String(a.text ?? ""),
+             accounts_read: accounts.map((a) => ({ by: unstated(a.by ?? null), at: unstated(a.at ?? null), text: String(a.text ?? ""),
                                                   signature: a.signature == null ? null : String(a.signature) })) };
   }
 
@@ -950,7 +945,9 @@ export class CaseDisclosures {
       const members = isList(m.members) ? m.members : [];
       const first = this.#firstActor(m.sha, viewer);
       if (zone === undefined) zone = this.#teamZone();
-      const entry = { ref: m.ref ?? null, sha: m.sha, taken_by: first ? first.actor : null, dated: dayOf(first, zone),
+      /* the actor handed on as read: capture states it as its rows hold it (a `SqlValue`), which `PhotoEntry`'s
+         `taken_by` (a JSON value) does not yet take */
+      const entry = { ref: m.ref ?? null, sha: m.sha, taken_by: first ? unstated(first.actor) : null, dated: dayOf(first, zone),
                       relied_on_by: members.map((t) => ({ target: t, role: roleOf.get(t) ?? null })) };
       if (p.unread) {
         photos.push({ ...entry, state: null, marks: null, copy: null, refused: null, words: null, unread: true });
@@ -966,9 +963,9 @@ export class CaseDisclosures {
   /* R8, R29, R33: a capture's attesting member and the instant they made it, its first actor `{actor, at}`
      (`acquisition` R16; a pulled knock's puller, `capture` R65), as the viewer may see them; null when none is held or
      seen, or the read fails. */
-  /** @param {string} sha @param {Viewer} viewer @returns {ActorRead} */
+  /** @param {string} sha @param {Viewer} viewer @returns {Row | null} */
   #firstActor(sha, viewer) {
-    /** @type {AccountsRead | null} */
+    /** @type {CaptureAccountsAnswer | null} */
     let a = null;
     try { a = this.capture.captureAccountsOf(sha, { viewer }); } catch { a = null; }
     return a && isList(a.actors) ? a.actors.find((x) => x && typeof x.actor === "string") || null : null;
@@ -1063,22 +1060,25 @@ export class CaseDisclosures {
       const read = (fn) => { try { return fn(); } catch { return null; } };
       const imported = ed === null ? null : read(() => this.caseImport.importedCase({ import: parsed.import, edition: ed, viewer }));
       /* case-import R4: the import's source group and case at the top, the named edition in full under `edition`. */
-      const view = imported && imported.ok !== false && imported.edition && Number(imported.edition.edition) === ed
-        ? imported.edition : null;
+      const top = imported && imported.ok !== false ? imported : null;
+      const view = top && top.edition && Number(top.edition.edition) === ed ? top.edition : null;
+      /* its findings handed on as read: case-import states a finding's `pair` `unknown` (`FindingInFull`), which this
+         module's `FoundRead` (a JSON value) cannot take until case-import states it; waits on case-import */
       /** @type {EditionRead | null} */
-      const edition = view ? { group: (/** @type {ImportedRead} its edition was read */ (imported)).group ?? null,
-                               case: (/** @type {ImportedRead} its edition was read */ (imported)).case ?? null,
-                               manifest_sha: view.manifest_sha ?? null, findings: view.findings } : null;
+      const edition = view && top ? { group: top.group ?? null, case: top.case ?? null,
+                                      manifest_sha: view.manifest_sha ?? null, findings: unstated(view.findings) } : null;
       const acceptance = ed === null ? null
         : read(() => this.caseImport.acceptanceOf({ import: parsed.import, edition: ed, finding: parsed.finding }));
       const source = { group: edition ? edition.group ?? null : null, case: edition ? edition.case ?? null : null, edition: ed };
-      if (!acceptance || acceptance.ok === false) {
+      if (!acceptance || memberOf(acceptance, "ok") === false) {
         missing.push({ target: leg.member, leg_of: leg.leg_of, ord: leg.ord, ref: leg.ref, source });
         continue;
       }
       const found = edition && isList(edition.findings)
         ? edition.findings.find((f) => f.finding === parsed.finding) || null : null;
-      rows.push(acceptedWorkRow({ ...leg, target_edition: ed }, parsed, acceptance, edition, found));
+      /* the acceptance handed on as read: case-import states its `gaps` `unknown[]` (`AcceptanceFor`), which
+         `AcceptanceRead` (a JSON value) cannot take until case-import states it; waits on case-import */
+      rows.push(acceptedWorkRow({ ...leg, target_edition: ed }, parsed, unstated(acceptance), edition, found));
       const key = `${parsed.import}#${ed}`;
       /* an acceptance was read, so the edition is named (`ed` is a number) */
       if (!editions.has(key)) editions.set(key, { import: parsed.import, edition: /** @type {number} */ (ed), refs: [] });
@@ -1152,7 +1152,7 @@ export class CaseDisclosures {
       stated: unnamedSourceStatement({ capture: receipt && receipt.sha256 ? receipt.sha256 : capture,
                                        received: receipt && receipt.received ? receipt.received : null }) });
     for (const sha of shas) {
-      /** @type {SourceOfRead | null} */
+      /** @type {SourceOfAnswer | null} */
       let of = null;
       try { of = this.sources.sourceOf({ captureSha: sha, viewer }); } catch { of = null; }
       if (of && of.ok === false && of.reason === "NO_SUCH_SOURCE") continue;
@@ -1160,7 +1160,7 @@ export class CaseDisclosures {
       const each = isList(of.sources) && of.sources.length ? of.sources
         : [{ sourceId: of.sourceId, source: of.source }];
       for (const s of each) {
-        /** @type {PublishableRead | null} */
+        /** @type {PublishableAnswer | null} */
         let pa = null;
         try { pa = this.sources.publishableAt({ source: s.sourceId, audience: "public" }); } catch { pa = null; }
         const entries = (pa && pa.ok === true && isList(pa.entries) ? pa.entries : [])
@@ -1448,13 +1448,15 @@ export class CaseDisclosures {
     const out = new Set(/** @type {string[]} none yet */ ([]));
     for (const p of persons)
       for (const m of new Set([p.person, ...(isList(p.members) ? p.members : [])])) {
-        /** @type {PersonAtRead | null} */
+        /** @type {PersonAnswer | null} */
         let r = null;
         try { r = this.people.personAt({ entityId: m, at: day, viewer }); } catch { r = null; }
-        if (!r || r.ok === false) continue;
+        /* one not registered (`NotRegistered`) holds no facts */
+        if (!r || r.ok === false || r.found === false) continue;
+        /* an undetermined line or duty states no `publishable` or `value` (people's `UnsettledItem`): each read by name */
         for (const f of [...(r.facts || []), ...(r.undetermined || [])])
-          if (f && f.publishable === false && f.value != null) {
-            const v = String(f.value).trim().toLowerCase();
+          if (f && memberOf(f, "publishable") === false && memberOf(f, "value") != null) {
+            const v = String(memberOf(f, "value")).trim().toLowerCase();
             if (v.length >= 3) out.add(v);
           }
       }
@@ -1988,7 +1990,7 @@ function photoLabel(marked) {
 
 /* R33: the local day, in `zone`, of an actor's instant (`civil-time.localDay`); null when there is no actor, no zone or
    an instant the clock cannot read (a refusal), never a UTC day. */
-/** @param {ActorRead | null} first @param {string | null | undefined} zone @returns {string | null} */
+/** @param {Row | null} first @param {string | null | undefined} zone @returns {string | null} */
 function dayOf(first, zone) {
   if (!first || typeof first.at !== "string" || !zone) return null;
   try {

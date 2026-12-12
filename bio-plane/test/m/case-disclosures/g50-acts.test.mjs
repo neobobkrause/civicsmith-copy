@@ -133,6 +133,8 @@ async function g50(photos) {
     assert.equal(new Set(kinds.map((f) => f.sha256)).size, 2);
     /* publication's real assembly */
     const { out, call, fmRows } = await assembled(a);
+    /* built: a statement of what was not built (`CaseContainerNotBuilt`) names no manifest */
+    assert.ok(out.case_file === "built", JSON.stringify(out).slice(0, 600));
     assert.equal(typeof out.manifest_sha, "string", JSON.stringify(out).slice(0, 600));
     const m = JSON.parse(new TextDecoder().decode(new Uint8Array(await (await call({ sha256: out.manifest_sha })).arrayBuffer())));
     /* the manifest as publication serves it, read member by member */
