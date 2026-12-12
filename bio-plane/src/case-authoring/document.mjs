@@ -32,12 +32,19 @@ import { reviewCommentBodyLines } from "../case-account/document.mjs";
 import { barAxisWords } from "../strength/index.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 /** @import { SearchedComputed } from "./searched.mjs" */
+/** @import { ConclusionRowSource } from "../ratification/index.mjs" */
+/** @import { AckList } from "../case-inputs/document.mjs" */
+/** @import { ReviewCommentsBody } from "../case-account/document.mjs" */
 
 /** Frontmatter-safe: the restricted grammar has no escapes, so a quote, a backslash or a line break in a DERIVED
  *  string (a strength detail, a bar's explanation) is sanitised; an AUTHORED field is refused by name at `op=publish`
  *  instead (R3's `BAD_COMPLETENESS`), which is the difference that matters. Idempotent. It is case-grammar's one
  *  spelling (N424), read rather than copied, and re-exported for this module's importers. */
 export { fmSafe };
+
+/* `Array.isArray`, as a check that narrows a read-only list to its own items (it narrows one to `any[]`). */
+/** @param {unknown} x @returns {x is ReadonlyArray<unknown>} */
+const isList = (x) => Array.isArray(x);
 
 /** R16: the words the document's prose gives each citation `version` (REC-219 / D-579(a)). */
 export const CASE_CITATION_WORDS = Object.freeze({
@@ -57,19 +64,13 @@ export const CEREMONY_HIGHLIGHT_SENTENCE = word("case-authoring.ceremony_highlig
  *  revision it pairs */
 /** @typedef {{ bundle_id: unknown, revision: unknown, scope: unknown, pinned_state?: unknown }} ProposedPin an adoption
  *  pinning a proposed revision, with that revision's own state (null for an unrecorded one) */
-/**
- * @typedef {Object} PrintedManifest D-84: the bias manifest as the document prints it
- * @property {boolean | null} in_force true in force, false none in force, null undetermined
- * @property {string} scope
- * @property {string} scope_id
- * @property {string | null} statements_sha
- * @property {readonly ManifestBundle[]} bundles
- * @property {number} lock_violations
- * @property {unknown} stated
- * @property {ProposedPin[]} pins_proposed
- */
-/** @typedef {{ in_force: false | null, stated?: unknown, pins_proposed?: ProposedPin[] | null }} ManifestNotInForce a
- *  manifest not in force (false) or undetermined (null), with its sentence */
+/** @typedef {{ readonly in_force: boolean | null, readonly scope: string, readonly scope_id: string,
+ *    readonly statements_sha: string | null, readonly bundles: readonly ManifestBundle[], readonly lock_violations: number,
+ *    readonly stated: unknown, readonly pins_proposed: readonly ProposedPin[] }} PrintedManifest D-84: the bias manifest
+ *  as the document prints it; `in_force` true in force, false none in force, null undetermined */
+/** @typedef {{ readonly in_force: false | null, readonly stated?: unknown,
+ *    readonly pins_proposed?: readonly ProposedPin[] | null }} ManifestNotInForce a manifest not in force (false) or
+ *  undetermined (null), with its sentence */
 /** @typedef {(PrintedManifest & { in_force: true }) | ManifestNotInForce} CaseManifest D-84: the manifest frozen at the act */
 /**
  * @typedef {Object} CaseBar R26: the project's standard of evidence; `declared` false for none
@@ -82,32 +83,13 @@ export const CEREMONY_HIGHLIGHT_SENTENCE = word("case-authoring.ceremony_highlig
 /** @typedef {{ target: string, role: string }} MemberRole DEC-72: a member and its designation */
 /** @typedef {{ target?: string | null, description?: string | null, reason?: string | null }} ExcludedRow R14: a
  *  thing the completeness statement excludes, named by target or described */
-/** @typedef {{ draft: unknown, by: unknown, at: unknown }} DraftLink R9: the draft the publisher named, who and when */
-/**
- * @typedef {Object} CaseAcks R14 (`case-inputs` R2): the statement's acknowledgements, as that module reads them
- * @property {string | null} statementSha
- * @property {boolean} truncated
- * @property {unknown[]} rows
- * @property {DraftLink | null} [link] absent is no draft named
- */
 /** @typedef {"pinned" | "only_capture" | "undetermined" | "no_capture" | "no_bytes"} CitationVersion R16: what a
  *  citation rests on, a key of `CASE_CITATION_WORDS` */
 /** @typedef {{ target: string, version: CitationVersion, capture?: string | null, bundle_sha?: string | null }}
  *  CaseCitation R16: one citation edge and the version it rests on; `bundle_sha` only on a document's row */
-/** @typedef {{ state: string, text?: unknown, detail?: unknown }} ConclusionClaim the claim a conclusion adopted, or
- *  `undetermined` with why */
-/**
- * @typedef {Object} CaseConclusion REC-135: the conclusion a member entered the case on
- * @property {string} target
- * @property {string | null} [relationship] `project` for this project's own relationship
- * @property {unknown} [project]
- * @property {unknown} [by]
- * @property {unknown} [at]
- * @property {unknown} [version]
- * @property {ConclusionClaim | null} [claim]
- * @property {unknown} [falsifier]
- * @property {{ by: unknown, at: unknown } | null} [falsifier_override]
- */
+/** @typedef {ConclusionRowSource & { target: string }} CaseConclusion REC-135: the conclusion a member entered the
+ *  case on, as `ratification`'s one row writer reads it (`relationship` `project` for this project's own), with the member
+ *  it is on */
 /** @typedef {{ target_id: unknown }} WeakestMember the member no stronger than which an axis stands */
 /**
  * @typedef {Object} FrozenAxis D-442: one axis of a member's strength pair, frozen at the act
@@ -131,20 +113,20 @@ export const CEREMONY_HIGHLIGHT_SENTENCE = word("case-authoring.ceremony_highlig
  * @typedef {Object} FrozenMember rule 12 (b): a member's own edition and its frozen strength
  * @property {unknown} edition
  * @property {{ readonly [axis: string]: FrozenAxis }} pair
- * @property {string[]} axes the axes frozen, each a key of `pair`
- * @property {[string, FrozenGround][]} grounds each axis's grounds
+ * @property {readonly string[]} axes the axes frozen, each a key of `pair`; one `pair` does not hold is refused
+ * @property {readonly (readonly [string, FrozenGround])[]} grounds each axis's grounds
  */
 /** @typedef {{ text: string, began_as?: string | null, draft?: string | null, adopted_as_drafted?: boolean | null }}
  *  WhatChanged R38: an edition's "What changed" statement and the draft it began as */
 /** @typedef {{ in_force: boolean | null, statements?: unknown, stated?: string | null }} LensRead R40: the frozen
  *  manifest's statements, read at the act */
-/** @typedef {{ rows: unknown[], attestations: unknown[] }} CaseMaterials R55 (`case-disclosures` R7): the materials
+/** @typedef {{ rows: readonly unknown[], attestations: readonly unknown[] }} CaseMaterials R55 (`case-disclosures` R7): the materials
  *  and their attestations */
 /** @typedef {{ member: string, ref: unknown, edition: unknown }} AcceptedRow `case-disclosures` R13: another group's
  *  work a member rests on */
 /** @typedef {{ ref: unknown, edition: unknown, flag: unknown, issue: unknown }} AcceptedFlag `case-disclosures` R14:
  *  an open flag disclosed on that work */
-/** @typedef {{ rows?: AcceptedRow[] | null, flags?: AcceptedFlag[] | null }} AcceptedWork R55: another group's work and
+/** @typedef {{ rows?: readonly AcceptedRow[] | null, flags?: readonly AcceptedFlag[] | null }} AcceptedWork R55: another group's work and
  *  its flags */
 /** @typedef {{ name: string, identity: string }} BasisVersion R87: the basis version a member's project stood on */
 /**
@@ -156,55 +138,55 @@ export const CEREMONY_HIGHLIGHT_SENTENCE = word("case-authoring.ceremony_highlig
  * @property {string} scope
  * @property {string} bias the bias acknowledgement
  * @property {CaseBar} bar
- * @property {string[]} roster the members, in order
- * @property {MemberRole[] | null} [roles]
- * @property {Map<string, string | null>} pins each member's pinned sha
+ * @property {readonly string[]} roster the members, in order
+ * @property {readonly MemberRole[] | null} [roles]
+ * @property {ReadonlyMap<string, string | null>} pins each member's pinned sha
  * @property {string} statement
  * @property {string} position
  * @property {string} justification
- * @property {ExcludedRow[] | null} [excluded]
+ * @property {readonly ExcludedRow[] | null} [excluded]
  * @property {string} author
  * @property {string} at
  * @property {string | null} [statementBy] null is undetermined (R26)
  * @property {string} [statementByStated]
  * @property {SearchedComputed} searched
- * @property {CaseConclusion[] | null} [conclusions]
- * @property {Map<string, FrozenMember> | null} [frozen]
+ * @property {readonly CaseConclusion[] | null} [conclusions]
+ * @property {ReadonlyMap<string, FrozenMember> | null} [frozen]
  * @property {CaseManifest | null} [manifest] absent is not in force
- * @property {Map<string, string | null> | null} [subjects] R60
- * @property {Map<string, BasisVersion | null> | null} [basisVersions] R87
- * @property {CaseAcks} [acks]
- * @property {CaseCitation[]} [citations]
- * @property {unknown[]} [attributions] `publication`'s attribution statements
- * @property {{ readonly finding: string }[]} [tensions] `case-disclosures` R1's entries, each with the member it is on
- * @property {unknown[]} [tensionsUnread]
- * @property {unknown[]} [captures] `case-disclosures` R2's rows
- * @property {unknown[]} [sources] `case-disclosures` R4's rows
+ * @property {ReadonlyMap<string, string | null> | null} [subjects] R60
+ * @property {ReadonlyMap<string, BasisVersion | null> | null} [basisVersions] R87
+ * @property {AckList} [acks] `case-inputs` R2's acknowledgement list
+ * @property {readonly CaseCitation[]} [citations]
+ * @property {readonly unknown[]} [attributions] `publication`'s attribution statements
+ * @property {readonly { readonly finding: string }[]} [tensions] `case-disclosures` R1's entries, each with the member it is on
+ * @property {readonly unknown[]} [tensionsUnread]
+ * @property {readonly unknown[]} [captures] `case-disclosures` R2's rows
+ * @property {readonly unknown[]} [sources] `case-disclosures` R4's rows
  * @property {WhatChanged | null} [whatChanged]
  * @property {LensRead | null} [lens]
  * @property {unknown} [method] `case-disclosures` R5's `{grading, checks}`, null for none
  * @property {CaseMaterials | null} [materials]
  * @property {unknown} [group]
  * @property {AcceptedWork | null} [accepted]
- * @property {unknown[] | null} [grading]
- * @property {unknown[] | null} [passages]
- * @property {CalculationRow[]} [calculations]
- * @property {string[]} [calculationsBlock]
- * @property {TimelineRow[]} [timeline]
+ * @property {readonly unknown[] | null} [grading]
+ * @property {readonly unknown[] | null} [passages]
+ * @property {readonly CalculationRow[]} [calculations]
+ * @property {readonly string[]} [calculationsBlock]
+ * @property {readonly TimelineRow[]} [timeline]
  * @property {number} [timelineLeftOut]
- * @property {string[]} [timelineCut]
+ * @property {readonly string[]} [timelineCut]
  * @property {string | null} [timelineUnread]
  * @property {number} [timelineWithheld]
- * @property {string[]} [timelineBlock]
- * @property {string[]} [peopleBlock]
- * @property {string[]} [memberTiesBlock]
- * @property {string[]} [accountBlock]
- * @property {string[]} [accountSection]
- * @property {string[]} [reviewCommentsBlock]
- * @property {unknown} [reviewComments] `case-account` R7's comments, null when the reader was never asked
- * @property {string[]} [outcomesBlock]
- * @property {string[]} [outcomesSection]
- * @property {string[]} [approvalsBlock]
+ * @property {readonly string[]} [timelineBlock]
+ * @property {readonly string[]} [peopleBlock]
+ * @property {readonly string[]} [memberTiesBlock]
+ * @property {readonly string[]} [accountBlock]
+ * @property {readonly string[]} [accountSection]
+ * @property {readonly string[]} [reviewCommentsBlock]
+ * @property {ReviewCommentsBody | null} [reviewComments] `case-account` R7's comments, null when the reader was never asked
+ * @property {readonly string[]} [outcomesBlock]
+ * @property {readonly string[]} [outcomesSection]
+ * @property {readonly string[]} [approvalsBlock]
  */
 
 /** R14: THE CASE DOCUMENT, in `case-grammar`'s `CASE_DOCUMENT_FORMAT` through `publication`'s re-export (`bio-case-document/8`
@@ -225,7 +207,8 @@ export const CEREMONY_HIGHLIGHT_SENTENCE = word("case-authoring.ceremony_highlig
  *  and capture, with its R3's acknowledgement and, on a capture's first row, its signed accounts), `sources` its R4's
  *  `{capture, stated, basis}`. `workingOn` is R41's reference as `noticeReferenceOf` answered it, null for none.
  *  @param {CaseDocumentArgs} args
- *  @returns {string} */
+ *  @returns {string}
+ *  @throws {TypeError} when a member's `frozen` names an axis its `pair` does not hold */
 export function caseDocumentText({ caseId, edition, project, workingOn = null, scope, bias, bar, roster, roles, pins,
                                    statement, position, justification, excluded, author, at,
                                    statementBy = null, statementByStated = "",
@@ -250,12 +233,20 @@ export function caseDocumentText({ caseId, edition, project, workingOn = null, s
         pins_proposed: (manifest && manifest.pins_proposed) || [] };
   /* REC-219: the adoptions pinning a proposed revision at signing, and the sentence saying what the list is. It says
      nothing about when or whether the revision takes effect (BOB #34). An empty list is a statement, and says so. */
-  const pending = Array.isArray(lens.pins_proposed) ? lens.pins_proposed : [];
+  const pending = isList(lens.pins_proposed) ? lens.pins_proposed : [];
   const pendingStated = pending.length === 0
     ? word("case-authoring.document.adoption_scope_pinned")
     : localize("case-authoring.document.each_row_is_an_adoption", "each row is an adoption in this scope whose pinned revision the team had proposed and not accepted when this case was signed; that revision was not in force at signing");
   /** @param {string} m @returns {FrozenMember | null} */
   const frozenOf = (m) => (frozen && frozen.get(m)) || null;
+  /* D-442 / rule 12 (b): an axis a member names is one its frozen pair holds. One it does not hold is refused, as
+     before (a TypeError), now by name; it is never written as a value nobody froze (R22, R26). */
+  /** @param {FrozenMember} z @param {string} axis @returns {FrozenAxis} */
+  const frozenAxisOf = (z, axis) => {
+    const a = z.pair[axis];
+    if (!a) throw new TypeError(`an axis the member names with no frozen state: ${axis}`);
+    return a;
+  };
   const concOf = new Map((conclusions || []).map(/** @returns {[string, CaseConclusion]} */ (c) => [c.target, c]));
   /* R14 (G47; K4672): the format the document declares, through case-grammar's helper (`/9` only when an attestation row
      carries a `sha`, else `/8`). */
@@ -404,7 +395,7 @@ export function caseDocumentText({ caseId, edition, project, workingOn = null, s
     ...roster.flatMap((m) => {
       const z = frozenOf(m);
       return !z ? [] : z.axes.flatMap((axis) => {
-        const a = z.pair[axis];
+        const a = frozenAxisOf(z, axis);
         return [`  - target: ${m}`,
                 `    axis: ${axis}`,
                 `    state: ${a.state}`,
@@ -548,7 +539,7 @@ export function caseDocumentText({ caseId, edition, project, workingOn = null, s
         ? localize("case-authoring.document.grade_grade", "grade {grade}", { grade: String(x.grade) }) : String(x.state).toUpperCase());
       return [localize("case-authoring.document.m_its_edition", "- **{m}** (its edition {edition}):", { m: String(m), edition: String(z.edition) }),
         ...z.axes.map((axis) => {
-          const a = z.pair[axis];
+          const a = frozenAxisOf(z, axis);
           return localize("case-authoring.document.axis_state_weakest_detail", "  - {axis}: {state}{weakest}. {detail}",
             { axis: String(axis), state: stateWords(a),
               weakest: a.weakest ? localize("case-authoring.document.no_stronger_than", ", no stronger than {target}", { target: String(a.weakest.target_id) }) : "",
@@ -650,7 +641,7 @@ export const WORKBOOK_STATE_WORDS = Object.freeze({
  */
 /** @param {CalculationRow} r @returns {boolean} */
 const isWorkbookRow = (r) => /^[0-9a-f]{64}$/.test(String(r.calc));
-/** @param {CalculationRow[] | null} [rows] @returns {string[]} */
+/** @param {readonly CalculationRow[] | null} [rows] @returns {string[]} */
 export function calculationBodyLines(rows) {
   if (!rows || !rows.length) return [];
   const books = rows.some(isWorkbookRow);
@@ -674,7 +665,7 @@ export function calculationBodyLines(rows) {
  */
 /**
  * @typedef {Object} TimelineOptions
- * @property {string[] | null} [cut] each lane cut at its limit: `they_did`, or `we_did:<source>`
+ * @property {readonly string[] | null} [cut] each lane cut at its limit: `they_did`, or `we_did:<source>`
  * @property {string | null} [unread] why the read failed, null when it did not
  * @property {unknown} [withheld] the group's acts not marked public; read as a whole number, zero or more
  */
@@ -683,13 +674,13 @@ export function calculationBodyLines(rows) {
  *  source did not mark public (`withheld`, T45) and were left out; each lane events cut at its limit
  *  (`cut`: `they_did`, or `we_did:<source>`), so a cut list never reads as whole; and a read that failed (`unread`),
  *  stated rather than read as an empty timeline (R26).
- *  @param {TimelineRow[] | null} [rows]
+ *  @param {readonly TimelineRow[] | null} [rows]
  *  @param {number} [leftOut]
  *  @param {TimelineOptions} [options]
  *  @returns {string[]} */
 export function timelineBodyLines(rows, leftOut = 0, { cut = [], unread = null, withheld = 0 } = {}) {
   if (unread) return ["## Timeline", "", word("case-authoring.document.timeline_read_case", { unread: String(unread) }), ""];
-  const cuts = Array.isArray(cut) ? cut : [];
+  const cuts = isList(cut) ? cut : [];
   const kept = Math.max(0, Math.floor(Number(withheld) || 0));
   if ((!rows || !rows.length) && !leftOut && !cuts.length && !kept) return [];
   /** @param {string} name @param {string} title @returns {string[]} */
