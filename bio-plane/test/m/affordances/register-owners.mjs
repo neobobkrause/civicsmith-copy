@@ -9,9 +9,10 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { registerDeclaredOps } from "../../../src/op-grades/index.mjs";
+import { readModuleList } from "../../../src/setup-words/build.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const { modules } = JSON.parse(readFileSync(join(ROOT, "build", "modules.json"), "utf8"));
+const { modules } = readModuleList();
 
 /** @param {string} path @returns {string[]} */
 const filesOf = (path) => {
@@ -25,7 +26,7 @@ const filesOf = (path) => {
 const owners = {};
 /** @type {string[]} */
 const duplicates = [];
-for (const mod of modules) for (const path of mod.paths ?? []) for (const file of filesOf(path)) {
+for (const mod of modules) for (const path of mod.paths) for (const file of filesOf(path)) {
   if (!/^export const DECLARED_OPS\b/m.test(readFileSync(file, "utf8"))) continue;
   for (const [op, row] of Object.entries((await import(pathToFileURL(file).href)).DECLARED_OPS)) {
     if (op in owners) duplicates.push(`${op} (${owners[op]?.id}, ${mod.id})`);
