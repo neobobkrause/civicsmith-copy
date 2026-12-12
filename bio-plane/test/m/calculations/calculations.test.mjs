@@ -6,13 +6,15 @@ import { resultKey, METHOD, evaluate } from "../../../src/calc-grammar/index.mjs
 import { idPattern } from "../../../src/record-grammar/index.mjs";
 import { INPUT_CHANGED, RECOMPUTE_STATES } from "../../../src/calculations/index.mjs";
 /** @import { FieldSpec, TableDeclared } from "./fixture.mjs" */
-/** @import { Given, InputNotice } from "../../../src/calculations/index.mjs" */
+/** @import { CreateAnswer, Given, InputNotice } from "../../../src/calculations/index.mjs" */
 /** A provider's answer, or a value past its stated kind, read as it is: its kind left unstated until the provider takes what this file
  *  reads (ARCH, PR 2039: a conversion leaves unstated what a provider cannot yet take). @param v */
 const unstated = (v) => v;
 
 /** An answer's refusal reason, or "ok". @param {{ readonly ok?: unknown, readonly reason?: unknown } | null | undefined} r @returns {unknown} */
 const code = (r) => (r && r.ok === false ? r.reason : "ok");
+/** A create answer that recorded its calculation; a refusal fails the test. @param {CreateAnswer} a */
+const created = (a) => { if (a.ok !== true) assert.fail(JSON.stringify(a).slice(0, 400)); return a; };
 const F = [{ name: "dept", type: "string" }, { name: "amount", type: "number", currency: "USD" }, { name: "status", type: "string" }];
 const CSV = "dept,amount,status\nparks,100,awarded\nroads,250,awarded\nparks,50,pending\nroads,x,awarded\n";
 const PERIOD = { from: "2025-07-01", to: "2026-06-30" };
@@ -38,7 +40,7 @@ test("R4 create's refusals in order, each with a negative control: NO_QUESTION, 
   for (const inputs of [null, [], "t"]) assert.equal(code(await w.c.create({ ...good, inputs })), "NO_INPUTS", JSON.stringify(inputs));
   const missing = await w.c.create({ ...good, inputs: [{ name: "t", table: "0".repeat(64) }] });
   assert.equal(code(missing), "NO_SUCH_INPUT");
-  if (missing.ok !== false) assert.fail("refused");
+  if (missing.ok !== false || "prefix" in missing) assert.fail("refused");   /* a MINT_EXHAUSTED (it names a prefix) is no refusal of the act */
   assert.equal(missing.input, "t", "names the input");
   assert.equal(missing.ref, "0".repeat(64));
   assert.equal(code(await w.c.create({ ...good, inputs: [{ name: "t", money: ["MNY-2026-aaaaaaaaaaaaaaaa"] }] })), "NO_SUCH_INPUT", "a money fact not held");
@@ -48,7 +50,7 @@ test("R4 create's refusals in order, each with a negative control: NO_QUESTION, 
   assert.equal(code(await w.c.create({ ...good, inputs: [...good.inputs, { name: "h", calculation: hyp }, { name: "z", table: "1".repeat(64) }] })), "NO_SUCH_INPUT");
   const h = await w.c.create({ ...good, inputs: [...good.inputs, { name: "h", calculation: hyp }], recipe: { not: "a recipe" } });
   assert.equal(code(h), "HYPOTHESIS_NOT_A_FACT");
-  if (h.ok !== false) assert.fail("refused");
+  if (h.ok !== false || "prefix" in h) assert.fail("refused");   /* a MINT_EXHAUSTED (it names a prefix) is no refusal of the act */
   assert.equal(h.hypothesis, hyp);
   assert.equal(code(await w.c.create({ ...good, threshold: { value: "100", note: hyp }, recipe: { not: "a recipe" } })), "HYPOTHESIS_NOT_A_FACT", "a threshold naming a hypothesis");
   assert.equal(code(await w.c.create({ ...good, recipe: { not: "a recipe" } })), "RECIPE_INVALID", "calc-grammar's refusal, by name");
@@ -64,7 +66,7 @@ test("R4 a CALC- id is minted in record-grammar's ID_TABLE form for CALC, opaque
   const t = await w.table("dept,amount,status\nparks,100,awarded\nroads,250,awarded\n", F);
   const good = { question: "How much?", period: PERIOD, kind: "total", inputs: [{ name: "t", table: t.sha }], recipe: SUM, by: V("bob") };
   const ids = [];
-  for (let i = 0; i < 3; i++) ids.push((await w.c.create({ ...good, question: `Q${i}` })).calc_id);
+  for (let i = 0; i < 3; i++) ids.push(created(await w.c.create({ ...good, question: `Q${i}` })).calc_id);
   for (const id of ids) {
     assert.match(id, idPattern("CALC"), "record-grammar's form for CALC");
     assert.match(id, /^CALC-2026-[a-z0-9]{16}$/, "opaque: a 16-character tail, no counter");
@@ -114,8 +116,8 @@ test("R4 a table result calc-grammar answers streamed is stored and answered as 
     if (!e.ok) assert.fail(name);
     assert.deepEqual(e.results.output, c.results.output, `${name}: evaluate alike`);
     /* and a later calculation takes the stored table as its input */
-    const next = await w.c.create({ question: `${name} counted`, period: PERIOD, kind: "count", inputs: [{ name: "x", calculation: c.calc_id }],
-      recipe: R([{ op: "count", from: "x", as: "n" }], "n", [{ name: "x", kind: "table" }]), by: V("bob") });
+    const next = created(await w.c.create({ question: `${name} counted`, period: PERIOD, kind: "count", inputs: [{ name: "x", calculation: c.calc_id }],
+      recipe: R([{ op: "count", from: "x", as: "n" }], "n", [{ name: "x", kind: "table" }]), by: V("bob") }));
     assert.equal(next.results.output.value, String(c.results.output.rows.length), name);
   }
 });
@@ -159,23 +161,23 @@ test("R4 create records the calculation with its question, terms, period, inputs
 test("R5 every share or ratio carries its denominator; a compare is labelled a computed fact and never breach or violation; values that could not be counted (an undetermined cell, an input out of view) are counted apart and stated, never as zero", async () => {
   const w = seeded();
   const { t, good } = await base(w);
-  const share = await w.c.create({ ...good, kind: "share", recipe: R([
+  const share = created(await w.c.create({ ...good, kind: "share", recipe: R([
     { op: "select", from: "t", where: [{ field: "status", test: "eq", value: "awarded" }], as: "awarded" },
-    { op: "share", part: "awarded", whole: "t", as: "share" }], "share") });
+    { op: "share", part: "awarded", whole: "t", as: "share" }], "share") }));
   assert.deepEqual(share.results.output.denominator, { value: "4", sign: "+", precision: "exact" }, "the share states its denominator");
   assert.deepEqual(share.results.output.numerator, { value: "3", sign: "+", precision: "exact" });
-  const ratio = await w.c.create({ ...good, kind: "ratio", inputs: [{ name: "a", value: "300" }, { name: "b", value: "1,200" }],
-    recipe: R([{ op: "ratio", numerator: "a", denominator: "b", as: "r" }], "r", [{ name: "a", kind: "figure" }, { name: "b", kind: "figure" }]) });
+  const ratio = created(await w.c.create({ ...good, kind: "ratio", inputs: [{ name: "a", value: "300" }, { name: "b", value: "1,200" }],
+    recipe: R([{ op: "ratio", numerator: "a", denominator: "b", as: "r" }], "r", [{ name: "a", kind: "figure" }, { name: "b", kind: "figure" }]) }));
   assert.equal(ratio.results.output.denominator.value, "1200");
   assert.equal(ratio.results.output.value.value, "0.250000000000");
-  const cmp = await w.c.create({ ...good, kind: "comparison", inputs: [{ name: "a", value: "300" }, { name: "b", value: "250" }],
-    recipe: R([{ op: "compare", a: "a", b: "b", as: "c" }], "c", [{ name: "a", kind: "figure" }, { name: "b", kind: "figure" }]) });
+  const cmp = created(await w.c.create({ ...good, kind: "comparison", inputs: [{ name: "a", value: "300" }, { name: "b", value: "250" }],
+    recipe: R([{ op: "compare", a: "a", b: "b", as: "c" }], "c", [{ name: "a", kind: "figure" }, { name: "b", kind: "figure" }]) }));
   assert.equal(cmp.results.output.relation, "higher");
   assert.equal(cmp.results.output.label, "computed fact");
   assert.equal(cmp.results.label, "computed fact");
   assert.doesNotMatch(JSON.stringify(cmp), /breach|violation/i);
-  const sel = await w.c.create({ ...good, kind: "total", recipe: R([
-    { op: "select", from: "t", where: [{ field: "amount", test: "gt", value: 60 }], as: "big" }, { op: "count", from: "big", as: "n" }], "n") });
+  const sel = created(await w.c.create({ ...good, kind: "total", recipe: R([
+    { op: "select", from: "t", where: [{ field: "amount", test: "gt", value: 60 }], as: "big" }, { op: "count", from: "big", as: "n" }], "n") }));
   assert.equal(sel.results.output.value, "2");
   assert.equal(sel.results.undetermined_rows, 1);
   assert.deepEqual(sel.results.counted_apart.map((x) => [x.step, x.rows]), [["big", 1]], "the undetermined cell is counted apart");
@@ -187,6 +189,7 @@ test("R5 every share or ratio carries its denominator; a compare is labelled a c
   assert.equal(set.n, 2, "alice's saved query answers both, under her sight");
   if (!set.ok) assert.fail("frozen");
   const n = await w.c.evaluate({ inputs: [{ name: "s", set: set.set }], recipe: R([{ op: "count", from: "s", as: "n" }], "n", [{ name: "s", kind: "table" }]), viewer: V("carol") });
+  if (!n.ok) assert.fail("evaluated");
   assert.equal(n.results.output.value, "1");
   assert.deepEqual(n.results.out_of_view.map((o) => o.count), [1], "one member out of view, stated, never as zero");
 });
@@ -198,7 +201,7 @@ test("R6 a threshold is a value or a held standard cited at its version; a stand
     [{ name: "t", kind: "table" }, { name: "threshold", kind: "figure" }]);
   const t2 = await w.table("dept,amount,status\nparks,100,awarded\n", F);
   const g = { ...good, kind: "comparison", inputs: [{ name: "t", table: t2.sha }], recipe: cmp };
-  const byValue = await w.c.create({ ...g, threshold: { value: "$150" } });
+  const byValue = created(await w.c.create({ ...g, threshold: { value: "$150" } }));
   assert.equal(byValue.results.output.relation, "lower");
   const S1 = w.standard({ from: "2020-01-01", to: "2030-12-31" });
   const S2 = w.standard({ from: "2026-01-01", to: "2030-12-31" });
@@ -212,7 +215,7 @@ test("R6 a threshold is a value or a held standard cited at its version; a stand
   assert.equal(inForceRead.threshold.standing.state, "in_force");
   const notIn = await w.c.create({ ...g, threshold: { standard: S2, figure: fig } });
   assert.equal(code(notIn), "THRESHOLD_NOT_IN_FORCE");
-  if (notIn.ok !== false) assert.fail("refused");
+  if (notIn.ok !== false || "prefix" in notIn) assert.fail("refused");   /* a MINT_EXHAUSTED (it names a prefix) is no refusal of the act */
   assert.equal(notIn.standard, S2);
   const open = await w.c.create({ ...g, threshold: { standard: S3, figure: fig } });
   assert.equal(open.ok, true);
@@ -233,7 +236,7 @@ test("R7 evaluate answers what create would store and writes nothing", async () 
   const e = await w.c.evaluate({ recipe: good.recipe, inputs: good.inputs, viewer: V("bob") });
   assert.equal(e.ok, true);
   assert.deepEqual(w.snapshot(), before, "nothing written");
-  const c = await w.c.create(good);
+  const c = created(await w.c.create(good));
   assert.equal(e.result_key, c.result_key);
   assert.deepEqual(e.results, c.results);
   const refused = await w.c.evaluate({ recipe: { op: "eval" }, inputs: good.inputs, viewer: V("bob") });
@@ -436,7 +439,9 @@ test("R10 a calculation any of whose inputs the viewer may not see is withheld w
 test("R11 onInputChanged takes one registration per module (membership's listenerRefusal); when a money fact a held calculation names changes, or a table vintage it names is superseded, its recompute status becomes stale and each listener is told once with {calcId, input, cause: calculation_input_changed}; nothing is recomputed by itself", async () => {
   const w = seeded();
   assert.equal(code(w.c.onInputChanged("", () => {})), "LISTENER_MALFORMED");
-  assert.equal(code(w.c.onInputChanged("reevaluation", "fn")), "LISTENER_MALFORMED");
+  /* a text where the listener goes, handed on purpose to show the refusal */
+  const notAFunction = /** @type {(notice: InputNotice) => unknown} */ (/** @type {unknown} */ ("fn"));
+  assert.equal(code(w.c.onInputChanged("reevaluation", notAFunction)), "LISTENER_MALFORMED");
   /** @type {InputNotice[]} */
   const told = [];
   /** @type {InputNotice[]} */

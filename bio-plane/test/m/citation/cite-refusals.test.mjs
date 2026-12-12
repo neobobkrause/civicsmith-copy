@@ -329,7 +329,8 @@ test("R1: a refusal from the write (inquiry R11: BASIS_REFUSED, SELF_BASIS, BASI
     legs: [{ ord: 0, target: "INFO-2026-0001" }], detail: "refused: PROPOSAL_NOT_TAKEN_UP" };
   for (const answer of [real.basisRefused, real.selfBasis, real.basisCycle, proposalNotTakenUp, real.machinePassageUnchecked]) {
     if (answer.ok) assert.fail(`not a refusal: ${JSON.stringify(answer)}`);
-    refusal = answer;
+    /* inquiry's fixture states its answers as a promotion's (`ok` a boolean); the step hands back the refusal it is. */
+    refusal = { ...answer, ok: false };
     const reason = answer.reason;
     const before = w.md(q);
     const r = w.cit.cite({ project: q, handle: h, ...ANN, role: "supports" });

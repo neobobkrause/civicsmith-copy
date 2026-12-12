@@ -62,15 +62,65 @@ import { VERSION_REASON_MAX, drawsOn, EXTENT_FIELDS, LEG_COPY_KEYS, isFieldBag }
 /** @import { Membership } from "../membership/index.mjs" */
 /** @import { ListenerRefused } from "../member-roster/index.mjs" */
 /** @import { Content, ContentRowAnswer, MintLabel, ContentHost } from "../content/index.mjs" */
+/** @import { Extent, Ctx } from "../content/extent.mjs" */
 /** @import { FactAnswer, PromoteAnswer, StepCheck, StepProjection, CommittedNotice } from "../promotion/index.mjs" */
 /** @import { LegFinding } from "../accepted-work/index.mjs" */
 /** @import { StatementInForce, StatementInForceArgs, BiasStorage } from "../bias/index.mjs" */
 /** @import { FrontMap, FrontValue, Finding } from "../record-grammar/frontmatter.mjs" */
-/** @import { ConclusionEntry, BiasEntry } from "./text.mjs" */
 /** @import { BiasApplication } from "../inquiry-grammar/grammar.mjs" */
 /** @import { Inquiry } from "../inquiry/index.mjs" */
-/** @import { ReadingPosition } from "../textchain.mjs" */
-/** @import { ConcludeArgs, WithdrawArgs, ConcludeAnswer } from "./conclude.mjs" */
+/** @import { ReadingPositionGiven } from "../textchain.mjs" */
+/* The conclusion family's arguments and answers (R16–R21, R48, R51), stated here, in the interface, for its callers;
+   `./conclude.mjs` holds the code. */
+/** R48: one bias application a conclusion carries, as the caller sent it and the grammar passed it.
+ *  @typedef {{readonly statement: FrontValue, readonly effect: FrontValue}} BiasEntry */
+/** R16–R21, R48, R51: `conclude`'s arguments, as the op hands them (`withdraw: true` enters the withdrawal).
+ *  @typedef {{target?: string | null | undefined, conclusion?: unknown, falsifier?: unknown, noFalsifier?: unknown, version?: unknown,
+ *            reading?: unknown, affirmed?: unknown, preview?: unknown, project?: unknown, commentary?: unknown,
+ *            reason?: unknown, withdraw?: unknown, biasApplied?: unknown, viewer?: unknown, author?: unknown,
+ *            identity?: unknown}} ConcludeArgs */
+/** R20: `withdrawConclusion`'s arguments; `who` arrives judged by `conclude`'s machine fence.
+ *  @typedef {{target?: string | null | undefined, project?: unknown, reason?: unknown, viewer?: unknown, who?: unknown,
+ *            identity?: unknown}} WithdrawArgs */
+/** §7.1: the claim a conclusion adopted. @typedef {{state: "adopted", text: string, version: string}} AdoptedClaim */
+/** R22: the entry a new one follows, as a receipt names it.
+ *  @typedef {{act: string, version: string | null | undefined, claim: string | null | undefined, at: string | null,
+ *            by: string | null}} PriorEntry */
+/** R18: commentary, the member's words beside the claim, never evidence.
+ *  @typedef {{text: string, by: string, at: string, evidence: false}} Commentary */
+/** R18 (§7.1): a project's conclusion: one appended entry adopting its CURRENT's claim; the question does not move.
+ *  @typedef {{ok: true, target: string, project: string, relationship: "project", to: "concluded", inquiry_state: string,
+ *            inquiry_moved: false, version: string, claim: AdoptedClaim, falsifier: string, basis_legs: number,
+ *            falsifier_override: {by: string, at: string} | null, commentary: Commentary | null,
+ *            bias_applied: BiasEntry[], bias_lens_sha: string | null, prior: PriorEntry | null, history_length: number,
+ *            author: string, at: string, weight: "single"}} ProjectConclusionReceipt */
+/** R19 (§7.1 item 6): the no-project relationship's conclusion: the question moves to `concluded`.
+ *  @typedef {{ok: true, target: string, from: string, to: "concluded", conclusion: string, falsifier: string,
+ *            basis_legs: number, falsifier_override: {by: string, at: string} | null, relationship: "no_project",
+ *            project: null, version: string, claim: AdoptedClaim, author: string, at: string,
+ *            weight: "single"}} NoProjectConclusionReceipt */
+/** R51: an own reading concluded on for a project, which also stands on it.
+ *  @typedef {OwnReadingBase & {project: string, relationship: "project", to: "concluded", inquiry_state: string,
+ *            inquiry_moved: false, current: {project: string, version: string}, commentary: Commentary | null,
+ *            bias_applied: BiasEntry[], bias_lens_sha: string | null, prior: PriorEntry | null,
+ *            history_length: number}} OwnProjectReceipt */
+/** R51: an own reading concluded on with no project: the question moves to `concluded`.
+ *  @typedef {OwnReadingBase & {from: string, to: "concluded", conclusion: string, relationship: "no_project",
+ *            project: null}} OwnNoProjectReceipt */
+/** R14, R51: what an own reading's conclusion would write, asked with `preview`.
+ *  @typedef {(OwnProjectReceipt | OwnNoProjectReceipt) & {preview: true, would: "conclude", wrote: false}} OwnReadingPreview */
+/** R16–R19, R51: a conclusion's receipt.
+ *  @typedef {ProjectConclusionReceipt | NoProjectConclusionReceipt | OwnProjectReceipt | OwnNoProjectReceipt
+ *            | OwnReadingPreview} ConclusionReceipt */
+/** R20: a withdrawal's receipt.
+ *  @typedef {{ok: true, target: string, project: string, relationship: "project", act: "withdrawn", to: "withdrawn",
+ *            inquiry_moved: false, withdraws: {version: string | null, claim: string | null, at: string | null, by: string | null},
+ *            reason: string, history_length: number, author: string, at: string, weight: "single"}} WithdrawReceipt */
+/** R51: what every own-reading receipt carries.
+ *  @typedef {{ok: true, target: string, own_reading: true, version: string, author: string, at: string, weight: "single",
+ *            claim: AdoptedClaim, basis_legs: number, affirmed: string[] | null, falsifier: string,
+ *            falsifier_override: {by: string, at: string} | null}} OwnReadingBase */
+/** R16–R21: the family's answer. @typedef {ConclusionReceipt | WithdrawReceipt | BasisVersionsRefusal | RelayedRefusal} ConcludeAnswer */
 
 
 /* A parsed frontmatter value that is a map (an object, not a list), else null: the one test the module's row readers
@@ -150,18 +200,16 @@ const frontMapOrNone = (v) => { const m = asFrontMap(v); return m ? [m] : []; };
 /** R49: the registered read that says whether a member may cite as hers a passage a machine proposed.
  *  @typedef {(args: {legs: PassageLeg[], author: string, viewer: string}) => PassageVerdict} MachinePassageRead */
 /** R25: one passage an extract run proposed, as the registered source lists it.
- *  @typedef {{readonly position?: ReadingPosition | null, readonly pos_kind?: unknown, readonly pos?: unknown,
+ *  @typedef {{readonly position?: ReadingPositionGiven | null, readonly pos_kind?: unknown, readonly pos?: unknown,
  *            readonly pos_ref?: unknown, readonly ref?: string | null, readonly label?: string | null,
  *            readonly run?: string | null, readonly content_id?: string | null, readonly proposed_by?: string | null}} ProposedPassage */
 /** R25: what the registered source answers: its rows and whether it cut them.
  *  @typedef {{readonly rows?: ProposedPassage[] | null, readonly truncated?: unknown} | null | undefined} ProposedPassages */
 /** R25, R40: the extract arm's registered source of proposed passages.
  *  @typedef {(args: {captureSha: SqlValue | undefined, max: number}) => ProposedPassages} CandidateRead */
-/** R7: one leg's entry of content's citation plan, as the projection reads it.
- *  @typedef {{readonly isInfo: boolean, readonly captureSha: string | null,
- *            readonly extent: {readonly [member: string]: unknown} & {readonly rect?: unknown[]},
- *            readonly ctx: {readonly known?: boolean, readonly chain?: unknown[] | null, readonly pageCount?: unknown,
- *                           readonly pageBoxes?: unknown}}} PlanEntry */
+/** R7: one leg's entry of content's citation plan, as the projection reads it: content's extent and capture context.
+ *  @typedef {{readonly isInfo: boolean, readonly captureSha: string | null, readonly extent: Extent,
+ *            readonly ctx: Ctx}} PlanEntry */
 /** R6: this module's share of a promotion's check: null to pass, else its refusal (`ok: false`) with its members.
  *  @typedef {RelayedRefusal | null} CheckAnswer */
 /** R40, R49: a registration accepted.
@@ -330,7 +378,7 @@ export const VERSION_ACT_TO = Object.freeze({
 });
 
 /* The per-arm fields of a reading position, without kind and ref: exactly the shape a content extent takes. */
-/** @param {ReadingPosition} pos @returns {{readonly [field: string]: unknown}} */
+/** @param {ReadingPositionGiven} pos @returns {{readonly [field: string]: unknown}} */
 function posFields(pos) {
   const { kind, ref, ...rest } = pos;
   return rest;
@@ -701,7 +749,7 @@ export class BasisVersions {
     if (!isInquiry || !docFm) return null;
     /** @type {[number, PlanEntry][]} */
     const noPlan = [];
-    /** @type {Map<number, PlanEntry>} */
+    /** @type {ReadonlyMap<number, PlanEntry>} */
     const vPlan = vLegRowsAll.length ? this.content.citationPlan(vLegRowsAll) : new Map(noPlan);
     const at = (meta && meta.last_updated) || null;
     for (const v of versionsIn(docFm)) {
@@ -2083,12 +2131,15 @@ export function basisVersionsOwns(t) {
  *            narrowcandidates: () => NarrowCandidatesAnswer | BasisVersionsRefusal,
  *            conclude: () => ConcludeAnswer, withdrawconclusion: () => ConcludeAnswer}} BasisVersionsOpsTable */
 /** @param {BasisVersions} bv the host's instance @param {URL} url the request's URL, carrying the stamps
- *  @param {{readonly [field: string]: unknown} | null | undefined} body the request's body as the door decoded it
+ *  @param {unknown} body the request's body as the door hands it on: an object is read field by field, anything else
+ *  (none, a list, a number, a stream) as no body
  *  @returns {BasisVersionsOpsTable} */
 export function basisVersionsOps(bv, url, body) {
   /** @param {string} key @returns {string | null} */
   const q = (key) => url.searchParams.get(key);
-  const b = body && typeof body === "object" ? body : null;
+  /** @param {unknown} v @returns {v is {readonly [field: string]: unknown}} */
+  const isFields = (v) => !!v && typeof v === "object";
+  const b = isFields(body) ? body : null;
   /* ONE argument reader for all six acts: the reason and the hidden flag may arrive in the body; the stamps only in
      the query string (`identity` is REC-134's positional identity). */
   const versionArgs = () => {

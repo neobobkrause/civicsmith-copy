@@ -10,6 +10,7 @@ import { heldActsUnreadable } from "../capture/fixtures.mjs";
 import { DOCUMENT_WAITS_MAX, WAIT_ENDING_STATES } from "../../../src/inquiry/index.mjs";
 /** @import { World, WorldOptions } from "./fixture.mjs" */
 /** @import { DocumentWait, ProjectsField } from "../../../src/inquiry/index.mjs" */
+/** @import { CapturedForQuery } from "../../../src/capture/index.mjs" */
 
 const Q = "INQ-2026-0901-q", R = "INQ-2026-0902-r";
 const D1 = "INFO-2026-0901-a", D2 = "INFO-2026-0902-b";
@@ -20,8 +21,10 @@ function setup({ waitingOn = { [D1]: [Q], [D2]: [Q, R] }, ...opts } = {}) {
   w.member("alice"); w.member("bob");
   w.inquiry(Q); w.inquiry(R);
   w.doc(D1); w.doc(D2);
-  present(w.held, "registerReader").registerReader("captured-for", "capture-requests", (/** @type {{document: string}} */ { document }) => ({ questions: (waitingOn[document] || [])
-    .map((question) => ({ question, asker: V("alice"), title: `Is ${question} answered?`, visible: true, waiting: true })) }));
+  present(w.held, "registerReader").registerReader("captured-for", "capture-requests",
+    /** @param {string | CapturedForQuery} ask capture's ask: always the document's, never a bare id, here */
+    (ask) => ({ questions: ((typeof ask !== "string" && waitingOn[ask.document]) || [])
+      .map((question) => ({ question, asker: V("alice"), title: `Is ${question} answered?`, visible: true, waiting: true })) }));
   return w;
 }
 /** @param {World} w @param {string[]} ids @param {string} reason @param {string} [by] */
@@ -129,12 +132,16 @@ test("R58 a question at an ending state (concluded, divided, dismissed) answers 
 
 const unreadable = heldActsUnreadable();   /* capture's published fixture: its real answer over a store it cannot read */
 
-test("R58 when capture's read cannot be read (it throws, answers ok: false or no list), the question's wait is undetermined with that reason, never no wait", () => {
-  for (const heldActsOf of [() => { throw new Error("boom"); },
-                            () => unreadable,
-                            () => ({ ok: true, acts: "none" }), () => null]) {
+test("R58 when capture's read cannot be read (it throws, answers ok: false or no list), the question's wait is undetermined with that reason, never no wait", (t) => {
+  /* stand-ins for capture's read, two of them answering what its stated answer never is: what inquiry reads from it is
+     taken as untrusted, so each is installed as a mock of the method, whatever it answers */
+  /** @type {Array<() => unknown>} */
+  const standIns = [() => { throw new Error("boom"); },
+                    () => unreadable,
+                    () => ({ ok: true, acts: "none" }), () => null];
+  for (const heldActsOf of standIns) {
     const w = world({ capture: true }); w.member("alice"); w.inquiry(Q);
-    present(w.held, "heldActsOf").heldActsOf = heldActsOf;
+    t.mock.method(present(w.held, "heldActsOf"), "heldActsOf", heldActsOf);
     const a = one(w);
     assert.deepEqual([a.state, a.waits, a.history], ["undetermined", null, null], String(heldActsOf));
     assert.match(present(a.why, "match"), /could not be read/);
@@ -148,14 +155,16 @@ test("R58 the whole history is read past capture's page: every page asked with i
   const w = world({ capture: true }); w.member("alice"); w.inquiry(Q);
   /** @type {unknown[]} */
   const asked = [];
-  present(w.held, "heldActsOf").heldActsOf = ({ question, viewer, after }) => {
+  /* each page names the question and the bound it was asked, as capture's does; inquiry reads neither */
+  present(w.held, "heldActsOf").heldActsOf = ({ question, viewer, limit, after } = {}) => {
     asked.push([question, viewer, after]);
+    const named = typeof question === "string" ? question : null, bound = typeof limit === "number" ? limit : 0;
     return after === null
-      ? { ok: true, acts: [{ document: D1, act: "set_aside", reason: "r1", author: V("bob"), at: "2026-09-28T01:00:00Z" }],
-          documents: [{ document: D1, set_aside: false }], truncated: true, next: "c1" }
-      : { ok: true, acts: [{ document: D1, act: "restore", reason: "r2", author: V("bob"), at: "2026-09-28T02:00:00Z" },
-                           { document: D2, act: "set_aside", reason: "r3", author: V("bob"), at: "2026-09-28T03:00:00Z" }],
-          documents: [{ document: D1, set_aside: false }, { document: D2, set_aside: true }], truncated: false, next: null };
+      ? { ok: true, question: named, acts: [{ document: D1, act: "set_aside", reason: "r1", author: V("bob"), at: "2026-09-28T01:00:00Z" }],
+          documents: [{ document: D1, set_aside: false }], limit: bound, truncated: true, next: "c1" }
+      : { ok: true, question: named, acts: [{ document: D1, act: "restore", reason: "r2", author: V("bob"), at: "2026-09-28T02:00:00Z" },
+                                            { document: D2, act: "set_aside", reason: "r3", author: V("bob"), at: "2026-09-28T03:00:00Z" }],
+          documents: [{ document: D1, set_aside: false }, { document: D2, set_aside: true }], limit: bound, truncated: false, next: null };
   };
   const a = one(w);
   assert.deepEqual(asked, [[Q, V("alice"), null], [Q, V("alice"), "c1"]]);

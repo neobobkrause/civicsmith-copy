@@ -19,7 +19,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, version, merge, V } from "./fixture.mjs";
 import { basisVersionsOps } from "../../../src/basis-versions/index.mjs";
-/** @import { ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
+/** @import { ConcludeAnswer } from "../../../src/basis-versions/index.mjs" */
 
 const DOC = "INFO-2026-9142-ledger", Q = "INQ-2026-9142-concluded-elsewhere";
 const T = "2026-09-27T00:00:00Z", NOW = "2026-09-28T01:00:00Z";

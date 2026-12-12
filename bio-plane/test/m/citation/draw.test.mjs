@@ -237,7 +237,7 @@ test("R14: NO_BUNDLE_MD, UNPARSEABLE_FRONTMATTER, UNSPLICEABLE_REFERENCES and CI
 test("R14: a refusal from the write is answered unchanged, with handle null and drift false, nothing written; the write refusing nothing, the edge lands", () => {
   const { w, p } = setup();
   /** @type {PromoteAnswer | null} */
-  let refusal = basisRefusals().basisRefused;
+  let refusal = { ...basisRefusals().basisRefused, ok: false };   /* inquiry's fixture states it as a promotion's answer */
   w.promotion.registerStep("citation-test", { check: (c) => (c.bundleId === p ? refusal : null) });
   const before = w.md(p);
   assert.deepEqual(w.cit.drawQuestion({ project: p, inquiry: Q, ...ANN }), { ...refusal, project: p, handle: null, drift: false });

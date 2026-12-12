@@ -2,7 +2,7 @@
  * test runs and never stored. A user takes the answer from here instead of hand-building basis-versions' answer. Each is checked by
  * `fixtures.test.mjs`, which calls it and compares the real answer. */
 import { world, block, version, merge, V } from "./fixture.mjs";
-/** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/conclude.mjs" */
+/** @import { ConcludeArgs, ConcludeAnswer } from "../../../src/basis-versions/index.mjs" */
 /** @import { BlockRow } from "./fixture.mjs" */
 
 const DOCS = ["INFO-2026-0001-a", "INFO-2026-0002-b"];

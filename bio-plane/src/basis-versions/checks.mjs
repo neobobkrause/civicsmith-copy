@@ -17,7 +17,9 @@ export { VERSION_KIND_CHECKS, SUFFICIENCY_UNCLAIMED };
 
 /* The rows only the store or a read raises: the freeze and the resolve arm of the promotion check (R6), the read's two
    refusals (R8) and the compare's three (R55). Each row's `where` is a region of this module's own code. */
-/** @type {{readonly VERSION_FROZEN: CheckRow, readonly VERSION_LEG_UNRESOLVED: CheckRow, readonly VERSION_COMPARE_NO_INQUIRY: CheckRow, readonly VERSION_COMPARE_NO_VERSION: CheckRow, readonly VERSION_COMPARE_NO_SUCH_VERSION: CheckRow, readonly BASIS_VERSIONS_NO_INQUIRY: CheckRow, readonly BASIS_VERSIONS_NOT_AN_INQUIRY: CheckRow}} */
+/** R6, R8, R55: the rows only the store or a read raises, by code.
+ *  @typedef {{readonly VERSION_FROZEN: CheckRow, readonly VERSION_LEG_UNRESOLVED: CheckRow, readonly VERSION_COMPARE_NO_INQUIRY: CheckRow, readonly VERSION_COMPARE_NO_VERSION: CheckRow, readonly VERSION_COMPARE_NO_SUCH_VERSION: CheckRow, readonly BASIS_VERSIONS_NO_INQUIRY: CheckRow, readonly BASIS_VERSIONS_NOT_AN_INQUIRY: CheckRow}} BasisVersionStoreChecks */
+/** @type {BasisVersionStoreChecks} */
 const BASIS_VERSION_STORE_CHECKS = {
   /* §6 rule 3, AND IT IS THE ONE REFUSAL THIS FILE CANNOT REACH ON ITS OWN. A
      pure check over one document cannot see what the record already holds under
@@ -91,7 +93,7 @@ const BASIS_VERSION_STORE_CHECKS = {
 
 /* Every refusal of an inquiry's basis versions, one object as before the split: the grammar's rows
    (`basis-version-grammar`) and the store's. */
-/** @type {typeof BASIS_VERSION_GRAMMAR_CHECKS & typeof BASIS_VERSION_STORE_CHECKS} */
+/** @type {typeof BASIS_VERSION_GRAMMAR_CHECKS & BasisVersionStoreChecks} */
 export const BASIS_VERSION_CHECKS = { ...BASIS_VERSION_GRAMMAR_CHECKS, ...BASIS_VERSION_STORE_CHECKS };
 
 /* PL-2 / IS-2 — THE SIX MEMBER OPS' REFUSALS, each with its C-number, its
