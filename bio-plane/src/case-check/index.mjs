@@ -48,6 +48,7 @@ export { CASE_CHECK_SCHEMA, CASE_CHECK_TABLES } from "./schema.mjs";
 /** @import { RecordCore, RecordStorage, SqlHandle, SqlValue, Row } from "../record-core/index.mjs" */
 /** @import { FrontMap } from "../record-grammar/frontmatter.mjs" */
 /** @import { CarriageHost } from "../case-carriage/index.mjs" */
+/** @import { PreflightArgs, PublishArgs, CalcFacts } from "../case-authoring/index.mjs" */
 /** @import { CaseCheckCode } from "./checks.mjs" */
 
 /* ---- the kinds this module takes and hands out ---- */
@@ -57,9 +58,9 @@ export { CASE_CHECK_SCHEMA, CASE_CHECK_TABLES } from "./schema.mjs";
  *  @typedef {{readonly storage: CheckStorage}} CheckHost */
 /**
  * R1: `checkAndHold`'s arguments: `publishCase`'s inputs, which case-authoring reads (its R14, R34), with the stamps
- * the control plane adds. `viewer` is the viewer stamp, or `{stamp, aiCred}` where an agent credential is carried;
- * `author` the author stamp.
- * @typedef {{readonly viewer?: unknown, readonly author?: unknown, readonly [input: string]: unknown}} CheckArgs
+ * the control plane adds, as case-authoring's pre-flight states them. `viewer` is the viewer stamp, or `{stamp, aiCred}`
+ * where an agent credential is carried; `author` the author stamp.
+ * @typedef {PreflightArgs} CheckArgs
  */
 /** A pre-flight blocker of case-authoring's, read member by member. @typedef {{readonly [field: string]: unknown}} Blocker */
 /** A refusal of case-authoring's (its R14, R18), passed unchanged, read member by member.
@@ -71,13 +72,14 @@ export { CASE_CHECK_SCHEMA, CASE_CHECK_TABLES } from "./schema.mjs";
  *    readonly roles?: unknown, readonly findings?: unknown, readonly caseDocument?: unknown}} PublishRead */
 /** One finding R13 of case-authoring pinned, as its R14 answers it, read member by member.
  *  @typedef {{readonly target?: unknown, readonly bundleSha?: unknown, readonly role?: unknown}} FindingRead */
-/** case-authoring R14, R34 and R56, as R1 asks them; a test passes its own.
- *  @typedef {{readonly publishPreflight: (args: CheckArgs, facts: unknown) => unknown,
- *    readonly publishCase: (args: CheckArgs, facts: unknown) => unknown,
- *    readonly calculationsAtPublication: (args: CheckArgs) => unknown}} CheckAuthoring */
-/** publication R1, R2's fence: the subject is the stored case document's row, or a stand-in naming the project.
+/** case-authoring R14, R34 and R56, as R1 asks them and case-authoring states them; a test passes its own.
+ *  @typedef {{readonly publishPreflight: (args: CheckArgs, facts: CalcFacts | null) => unknown,
+ *    readonly publishCase: (args: PublishArgs, facts: CalcFacts | null) => unknown,
+ *    readonly calculationsAtPublication: (args: CheckArgs) => Promise<CalcFacts>}} CheckAuthoring */
+/** publication R1, R2's fence, as publication states it: the subject is the stored case document's case and text, or a
+ *  stand-in naming the project.
  *  @typedef {{readonly hasCaseStanding: (doc: StandingSubject, viewer: unknown) => unknown}} CheckPublication */
-/** What R2's fence hands `hasCaseStanding`. @typedef {Row | {case_id: string, edition: number | null, text: string}} StandingSubject */
+/** What R2's fence hands `hasCaseStanding`, as publication R1 takes it. @typedef {{readonly text: string, readonly case_id: string}} StandingSubject */
 /** case-carriage R19–R21, as R2 asks them over the interval from the check's `checked_at`; a test passes its own.
  *  @typedef {{readonly sourcesLapsedSince: (text: unknown, since: string) => unknown,
  *    readonly acceptedWorkLapsedSince: (fm: FrontMap, signer: string, since: string) => unknown,
@@ -258,14 +260,15 @@ export class CaseCheck {
    * recorded, all inside one transaction, so a refusal anywhere writes nothing. `calculationFacts` is what the op arm
    * gathered (case-authoring R56), handed to both runs as `op=publish` hands it to its act.
    * ========================================================================================================== */
-  /** @param {CheckArgs} [args] @param {unknown} [calculationFacts] @returns {CheckAndHoldAnswer} */
+  /** @param {CheckArgs} [args] @param {CalcFacts | null} [calculationFacts] @returns {CheckAndHoldAnswer} */
   checkAndHold(args = {}, calculationFacts = null) {
     /** @type {CheckArgs} */
     const given = args && typeof args === "object" ? args : {};
     /* case-authoring R34 reads a carried agent credential beside the stamp; R14's act takes the stamp itself. */
     const gv = given.viewer;
-    /** @type {CheckArgs} */
-    const act = gv && typeof gv === "object" ? { ...given, viewer: "stamp" in gv ? gv.stamp ?? null : null } : given;
+    /** @type {PublishArgs} */
+    const act = gv && typeof gv === "object" ? { ...given, viewer: "stamp" in gv ? gv.stamp ?? null : null }
+      : { ...given, viewer: gv };
     return this.record.transact(/** @returns {CheckAndHoldAnswer} */ () => {
       const pre = preflightOf(this.caseAuthoring.publishPreflight(given, calculationFacts));
       if (pre.ready !== true) {
@@ -405,7 +408,8 @@ export class CaseCheck {
     const known = doc || row || this.#one(`SELECT 1 AS x FROM cases WHERE case_id=?`, caseId);
     if (!known) return false;
     /** @type {StandingSubject} */
-    const subject = doc || { case_id: caseId, edition, text: project ? `---\ncase_project: ${project}\n---\n` : "" };
+    const subject = doc ? { case_id: String(doc.case_id), text: String(doc.text) }
+      : { case_id: caseId, text: project ? `---\ncase_project: ${project}\n---\n` : "" };
     return this.publication.hasCaseStanding(subject, viewer) === true;
   }
 

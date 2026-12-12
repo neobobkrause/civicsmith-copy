@@ -27,7 +27,7 @@ function setup() {
   w.finding(Q, [{ target: DOC }, { target: DOC2 }]);
   const P = w.project("Team", "alice", [Q]);
   const c = caseCheckOf(w.host, { record: w.record, caseAuthoring: w.ca, publication: w.publication,
-                                  caseCarriage: w.disclosures.caseCarriage ?? undefined, now: () => w.clock.now });
+                                  caseCarriage: w.cc, now: () => w.clock.now });
   return { w, P, c, a: act(P) };
 }
 

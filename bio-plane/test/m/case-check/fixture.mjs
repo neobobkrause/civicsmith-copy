@@ -14,6 +14,7 @@ import { caseCheckOf } from "../../../src/case-check/index.mjs";
 /** @import { RecordCore, Row, SqlValue } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { FrontMap } from "../../../src/record-grammar/frontmatter.mjs" */
+/** @import { PublishArgs } from "../../../src/case-authoring/index.mjs" */
 /**
  * A statement's rows, as workerd's cursor hands them: read by iterating it, by `toArray()` (the rows not yet read) or by
  * `one()` (the one row left, else it throws).
@@ -321,7 +322,7 @@ export function standard() {
 
 /** op=publish's arguments for `targets` in `project`, by `author`, with the case named and the statement where given.
  *  @param {string[]} targets @param {{project?: string, author?: string, caseId?: string, statement?: string}} [over]
- *  @returns {CheckArgs} */
+ *  @returns {PublishArgs} */
 export const args = (targets, { project = P, author = "ann", caseId, statement = "It does not cover the amendments." } = {}) => ({
   project, targets, roles: Object.fromEntries(targets.map((t, i) => [t, i ? "supporting" : "load_bearing"])),
   scope: "s", statement, subjectPosition: "not_sought",
