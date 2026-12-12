@@ -523,6 +523,12 @@ const objectOf = (v) => {
   if (typeof x === "string") { try { x = JSON.parse(x); } catch { return null; } }
   return x && typeof x === "object" && !Array.isArray(x) ? /** @type {GivenObject} a caller's own value, each member read as given */ (x) : null;
 };
+/* The host handed on to docket and ratification, left unstated: both take bias's storage, whose rows leave out the
+   `Uint8Array` node:sqlite hands back (and workerd's `ArrayBuffer`) that this module's rows state, so the host this module
+   is reached on cannot be stated as theirs until bias states its own code (ARCH: a converted user follows what its
+   providers now state; a conversion leaves unstated what a provider cannot yet take). No change at run time. */
+/** @param v */
+const unstatedHost = (v) => v;
 /* An entry's position as given (a whole number, or its digits), or NaN. */
 /** @type {(ord: unknown) => number} */
 const positionOf = (ord) => (typeof ord === "number" ? ord : /^\d+$/.test(String(ord ?? "").trim()) ? Number(String(ord).trim()) : NaN);
@@ -562,7 +568,7 @@ export class ActionHolds {
   /** @returns {*} */
   get docket() {
     if (this.#docket === undefined || this.#docket === null) {
-      try { this.#docket = docketOf(this.#hostOf()); } catch { this.#docket = false; }
+      try { this.#docket = docketOf(unstatedHost(this.#hostOf())); } catch { this.#docket = false; }
     }
     return this.#docket || null;
   }
@@ -1625,7 +1631,7 @@ export function actionHoldsOf(host, deps) {
     /** @type {*} ratification's instance, left unstated until `ratification` states its own code */
     let ratification = null;
     if (d.ratification !== null && (d.ratification || d.env)) {
-      try { ratification = d.ratification || ratificationOf(host); } catch { ratification = null; }
+      try { ratification = d.ratification || ratificationOf(unstatedHost(host)); } catch { ratification = null; }
     }
     if (ratification && typeof ratification.registerHoldReader === "function")
       ratification.registerHoldReader({ holdsOn: /** @param {{readonly project?: unknown} | null} [args] */ (args) => made.holdsOn(args) });
