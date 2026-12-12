@@ -8,7 +8,8 @@
    fixture's stand-in at its ruled interface. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readWordsFile } from "../../../src/setup-words/build.mjs";
+/** @import { WordsFile } from "../../../src/setup-words/build.mjs" */
 import { world, V, sha } from "./fixture.mjs";
 import { CASE_DISCLOSURE_CHECKS, DOCUMENT_WORDS, DOCUMENT_STATES, documentRead } from "../../../src/case-disclosures/index.mjs";
 import { COPY_CLEANED_LABEL, OBSCURED_LABEL } from "../../../src/case-carriage/index.mjs";
@@ -33,18 +34,14 @@ const AT = "2026-09-28T01:00:00Z";
 /* doc-clean's refusals by name (its R3), as case-carriage R16 relays them in `refused.code`: every code its own table
    declares (K3268: assembled from the module's declaration, never hand-listed) */
 const CLEAN_REFUSALS = Object.keys(DOC_CLEAN_REFUSALS);
-const WORDS = JSON.parse(readFileSync(new URL("../../../../docs/development/ux-substrate/screens/words.json", import.meta.url), "utf8"));
-/** A list, read entry by entry. @param {unknown} v @returns {v is readonly unknown[]} */
-const isList = (v) => Array.isArray(v);
-/** words.json's entry for `key`, its words and whether they are protected, read member by member; the test holds it is there.
- *  @param {string} key @returns {{en: string | undefined, protected: unknown}} */
+/** setup-words' `words.json`, read through its reader (S5). @type {WordsFile} */
+const WORDS = readWordsFile();
+/** words.json's entry for `key`, its words and whether they are protected; the test holds it is there.
+ *  @param {string} key @returns {{en: string, protected: boolean}} */
 const wordOf = (key) => {
-  const words = WORDS && typeof WORDS === "object" && "words" in WORDS ? WORDS.words : undefined;
-  const list = isList(WORDS) ? WORDS : isList(words) ? words : WORDS && typeof WORDS === "object" ? Object.values(WORDS).find(isList) : undefined;
-  assert.ok(list, "words.json holds a list of words");
-  const w = list.find((x) => !!x && typeof x === "object" && "key" in x && x.key === key);
-  assert.ok(w && typeof w === "object", key);
-  return { en: "en" in w && typeof w.en === "string" ? w.en : undefined, protected: "protected" in w ? w.protected : undefined };
+  const w = WORDS.words.find((x) => x.key === key);
+  assert.ok(w, key);
+  return { en: w.en, protected: w.protected };
 };
 /* R6 (K2483): a member document's copy, as R6 answers it; R7's row drops the key */
 /* (T47; R32) case-carriage R22's object, `kind` included, handed on whole with K2483's key beside it */
