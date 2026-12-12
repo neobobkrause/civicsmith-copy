@@ -255,7 +255,7 @@ test("R89 (controls): a project the member has not joined, one that does not dra
 test("R89 (controls): a mint refused leaves the answer unchanged and nothing sent; a run whose member left the project is refused by the mint (PROJECT_ACT_NOT_A_PARTICIPANT), not dispatched under a wider viewer", async () => {
   const aw = agentWorker();
   const { w } = await projectWorld(aw, { project: PA });
-  const refusal = { ok: false, code: "PROJECT_ACT_NOT_A_PARTICIPANT", check: "C-x", translation: "t", detail: "d", reason: "PROJECT_ACT_NOT_A_PARTICIPANT" };
+  const refusal = { ok: /** @type {false} */ (false), code: "PROJECT_ACT_NOT_A_PARTICIPANT", check: "C-x", translation: "t", detail: "d", reason: "PROJECT_ACT_NOT_A_PARTICIPANT" };
   w.credentials.aiRunCredentialMint = (a) => { assert.equal(present(a).project, PA,
  "the mint is asked with the run's project"); return refusal; };
   const before = w.dump();
