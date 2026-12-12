@@ -532,7 +532,10 @@ export function world({ now = NOW, profiles = ["test-port-ellery"], omit = [], s
     const unread = { provenance: {}, content: {}, extraction: {} };
     ents = entitiesOf(host, { record, membership, provenance: unread.provenance });
     ents.migrate();
-    ev = eventsOf(host, { record, membership, entities: ents, ...unread, now: () => clock.now });
+    /* handed to events unstated: its stated `Provenance`, `Content` and `Extraction` are the providers' classes, which these
+       empty stand-ins are not */
+    ev = eventsOf(host, { record, membership, entities: ents, provenance: unstated(unread.provenance), content: unstated(unread.content),
+                          extraction: unstated(unread.extraction), now: () => clock.now });
     ev.migrate();
     /* handed to lines unstated: lines' stated `EntitiesServices` does not yet take entities' `readEntity` answer (a
        refusal among them), and its `ProvenanceServices` and `ContentServices` ask for what these empty stand-ins lack */

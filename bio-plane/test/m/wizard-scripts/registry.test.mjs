@@ -30,7 +30,7 @@ function rich({ open = true } = {}) {
     step("publish", "publish", { draft: { machine: "whatchangedpropose" } })] });
   const onFiling = approved(w, { name: "On filing", steps: [step("filing-draft", "filingsave"), step("case-home", "casenote")] });
   const old = approved(w, { name: "Updated" });
-  const n2 = w.wz.wizardDraft({ from: old.version, author: F, viewer: F });
+  const n2 = okOf(w.wz.wizardDraft({ from: old.version, author: F, viewer: F }));
   w.wz.wizardRevise({ version: n2.version, steps: [STEPS[1], STEPS[0]], author: F, viewer: F });
   w.wz.wizardSubmit({ version: n2.version, author: F, viewer: F });
   w.wz.wizardApprove({ version: n2.version, by: A, viewer: A });

@@ -8,6 +8,7 @@ import { world, sha, serve, sweepShare, TERM_ROW, DAEMON, V, NOW_MS, infoMd } fr
 import { projectActNotParticipant } from "../promotion/fixtures.mjs";
 import { monitoringOps, NAMED_REQUEST_CHECKS, GATHERING_CHECKS, MONITORING_CHECKS } from "../../../src/monitoring/index.mjs";
 import { parseFrontmatter } from "../../../src/record-grammar/index.mjs";
+import { mintExhausted } from "../../../src/record-core/index.mjs";
 /** @import { World, WorldOpts, PromoteFile } from "./fixture.mjs" */
 /** @import { NamedRequestArgs, NamedRequestSetAnswer, GatheringWrite, Members, List } from "../../../src/monitoring/named-requests.mjs" */
 /** @import { NamedRequestChecks } from "../../../src/monitoring/checks.mjs" */
@@ -506,8 +507,10 @@ test("R77 the write relays the sweep fence's and promotion's refusals unchanged,
   /* an id mutate minted comes back with a refusal */
   /** @type {unknown[]} each id a mutate minted */
   const minted = [];
-  await call((g) => { minted.push(w.record.allocId("GATH", "2026").id); return { ok: false, reason: "NO_SUCH_SWEEP" }; });
-  await call((g) => { minted.push(w.record.allocId("GATH", "2026").id); return { ok: false, reason: "NO_SUCH_SWEEP" }; });
+  /** An id minted as a mutate mints one; record-core's `MintExhausted` alone carries `ok`. */
+  const mint = () => { const a = w.record.allocId("GATH", "2026"); return "ok" in a ? null : a.id; };
+  await call((g) => { minted.push(mint()); return { ok: false, reason: "NO_SUCH_SWEEP" }; });
+  await call((g) => { minted.push(mint()); return { ok: false, reason: "NO_SUCH_SWEEP" }; });
   assert.equal(minted[0], minted[1], "the refused mutate's id was taken back");
   /* a mutate that leaves the object as it found it writes nothing */
   const same = await call((g) => g);
@@ -583,4 +586,18 @@ test("R42 R75 the new rows join this module's table: C-18.22 MACHINE_CANNOT_SET_
     assert.ok(Object.isFrozen(NAMED_REQUEST_CHECKS[k]));
     assert.ok(NAMED_REQUEST_CHECKS[k].translation.length > 40 && /Nothing was changed\.$/.test(NAMED_REQUEST_CHECKS[k].translation), "a canned sentence (DEC-49)");
   }
+});
+
+test("R75 R77 a new request whose id record-core cannot mint is answered record-core's MINT_EXHAUSTED as it gives it, writing nothing; control: the same act lands once an id is minted", async (t) => {
+  const w = gatheringWorld();
+  const before = textOf(w, GB), n = w.manifest(GB).length;
+  /* record-core's own answer for a prefix it could draw no id for, made by its maker */
+  const exhausted = mintExhausted("GATH");
+  const stub = t.mock.method(w.record, "allocId", () => exhausted);
+  const r = await ask(w);
+  assert.deepEqual(r, exhausted, "relayed unchanged");
+  assert.deepEqual([textOf(w, GB), w.manifest(GB).length, heldText(w)], [before, n, null], "nothing written");
+  stub.mock.restore();
+  const landed = accepted(await ask(w));
+  assert.match(landed.request, /^GATH-2026-\d{4,}-the-council-minutes$/);
 });

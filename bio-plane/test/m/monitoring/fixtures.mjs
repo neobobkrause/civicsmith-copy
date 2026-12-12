@@ -4,9 +4,22 @@
    `fixtures.test.mjs`, which calls it and compares the real answer. */
 import { world, serve, DAEMON, NOW_MS } from "./fixture.mjs";
 /** @import { World } from "./fixture.mjs" */
+/** @import { MonitorAnswer, MonitoringRead, ArchiveEligibleRead, FlaggedRead } from "../../../src/monitoring/index.mjs" */
 
-/* Each fixture hands back what monitoring's own members answer (`flagged`, `monitor`, and the reads below), read as the
-   member gives it until the member states its answer. */
+/** `monitorAnswer`'s fixture: its world, the document ticked and its address, the kind asked, and monitor's answers, one per
+ *  tick, the last apart. @typedef {{world: World, bundleId: string, locator: string, kind: "modified" | "unchanged",
+ *  answers: MonitorAnswer[], answer: MonitorAnswer | undefined}} MonitorAnswerFixture */
+/** The reads `queue`, its producers and `scheduler` make of monitoring, each as the member answers it.
+ *  @typedef {{monitoring: MonitoringRead, archiveEligible: ArchiveEligibleRead, flagged: FlaggedRead, configured: boolean,
+ *  archiveDue: number}} MonitoringReadsAt */
+/** `monitoringReads`' world with no monitored document: the world, who read it and when, and the reads.
+ *  @typedef {{world: World, viewer: string, now: number} & MonitoringReadsAt} EmptyReads */
+/** `monitoringReads`' world of real monitors: as `EmptyReads`, with each monitor's bundle id and the two failing addresses.
+ *  @typedef {EmptyReads & {bundles: {unscheduled: string, due: string, modified: string, removed: string, quiet: string},
+ *  addresses: {gone: string, young: string}}} SeededReads */
+
+/* Each fixture hands back what monitoring's own members answer (`flagged`, `monitor`, and the reads below), stated as
+   the member states its answer. */
 
 const DAY = 24 * 3600000;
 /** An instant as the record writes it, to the second. @param {number} ms @returns {string} */
@@ -26,7 +39,7 @@ async function inTurn(n, step) {
 
 /** R48: `flagged({viewer, limit})` as it answers when the read cannot be made (the projection it reads is gone): `{ok: false,
  *  reason: null, items: [], limit, truncated: false, detail}`, the detail in words, never a throw.
- *  @param {{ limit?: number | null }} [opts] null or absent asks the default limit */
+ *  @param {{ limit?: number | null }} [opts] null or absent asks the default limit @returns {FlaggedRead} */
 export function flaggedRefusal({ limit = null } = {}) {
   const w = world();
   w.st.db.exec(`DROP TABLE bundle_projection`);
@@ -37,7 +50,7 @@ export function flaggedRefusal({ limit = null } = {}) {
  *  day of the test's clock (the first at `NOW_MS`). `kind` is `modified` (the source serves new bytes at every tick: the
  *  answer is `modified` and carries `capture.sha256`, a distinct digest for each tick) or `unchanged` (the source serves
  *  the captured bytes: `capture` is null). `answers` has one entry per tick; `answer` is the last.
- *  @param {{ ticks?: number, kind?: string }} [opts] any other kind throws */
+ *  @param {{ ticks?: number, kind?: string }} [opts] any other kind throws @returns {Promise<MonitorAnswerFixture>} */
 export async function monitorAnswer({ ticks = 1, kind = "modified" } = {}) {
   if (kind !== "modified" && kind !== "unchanged") throw new Error(`monitorAnswer: no kind "${kind}"`);
   const w = world();
@@ -52,7 +65,7 @@ export async function monitorAnswer({ ticks = 1, kind = "modified" } = {}) {
 }
 
 /* The reads queue-producers, machinery-producers, queue and scheduler make of monitoring over one world, at `now`. */
-/** @param {World} w @param {string} viewer @param {number} now */
+/** @param {World} w @param {string} viewer @param {number} now @returns {MonitoringReadsAt} */
 const readsOf = (w, viewer, now) => ({
   monitoring: w.m.monitoring({ viewer, now }),
   archiveEligible: w.m.archiveEligible(now),
@@ -67,7 +80,8 @@ const readsOf = (w, viewer, now) => ({
  *  (a real tick found the source changed or gone, so the document is flagged), `quiet` (a real tick found it unchanged: not
  *  flagged, scheduled), and the addresses `gone` (three counted failures) and `young` (two failures in a young run: at the
  *  floor, not eligible), the first fallback-eligible. Each carries `monitoring`, `archiveEligible`, `flagged` (as `viewer`
- *  reads them at `now`), `configured` and `archiveDue`. */
+ *  reads them at `now`), `configured` and `archiveDue`.
+ *  @returns {Promise<{empty: EmptyReads, seeded: SeededReads}>} */
 export async function monitoringReads() {
   const now = NOW_MS, viewer = DAEMON;
   const e = world();
