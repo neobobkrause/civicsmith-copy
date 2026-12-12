@@ -71,7 +71,9 @@ test("R19: calculations' spotcheckvisit, graded `reasoned` (op-grades R23), whos
                                  author: caFix.V("bob") });
   assert.equal(words.ok, true, JSON.stringify(words).slice(0, 300));
   /** @param {{testimony: string | null}} x the visitor's testimony, or none */
-  const visit = (x) => w.c.recordVisit({ draw: d.draw, item: d.sample[0], finding: "yes", by: caFix.V("bob"), testimony: x.testimony });
+  const sample = d.sample;
+  if (!sample) assert.fail(JSON.stringify(d).slice(0, 300));
+  const visit = (x) => w.c.recordVisit({ draw: d.draw, item: sample[0], finding: "yes", by: caFix.V("bob"), testimony: x.testimony });
   backed("spotcheckvisit", "NOT_TESTIMONY", visit({ testimony: null }), visit({ testimony: words.capture_sha }));
 });
 

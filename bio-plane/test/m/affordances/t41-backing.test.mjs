@@ -121,8 +121,10 @@ import * as stepsFix from "../steps/fixture.mjs";
 test("R19: steps' stepaccept, graded `reasoned` (op-grades R30), is refused when a proposal is set aside for the member's own step without her reason with STEP_BAD_TEXT (steps R24, triage's shape), in JUSTIFICATION_REFUSALS, and accepted with it", () => {
   const w = stepsFix.world();
   w.runs();
-  const proposal = w.s.stepPropose({ place: { questions: [stepsFix.Q] }, work: "Call the vendor", why: "y", run: "RUN-1",
-                                     by: stepsFix.AI }).proposal;
+  const proposed = w.s.stepPropose({ place: { questions: [stepsFix.Q] }, work: "Call the vendor", why: "y", run: "RUN-1",
+                                     by: stepsFix.AI });
+  if (!("proposal" in proposed)) assert.fail(JSON.stringify(proposed).slice(0, 300));
+  const proposal = proposed.proposal;
   /** @param {string} [reason] the reason as the member gave it, or none */
   const own = (reason) => (reason === undefined ? w.s.stepAccept({ proposal, form: "own_instead", work: "Visit the office", by: stepsFix.ANN }) : w.s.stepAccept({ proposal, form: "own_instead", work: "Visit the office", by: stepsFix.ANN, reason }));
   backed("stepaccept", "STEP_BAD_TEXT", own(), own("A call will not get the file."));
