@@ -7,6 +7,7 @@ import { serialiseContainer } from "../../../src/container.mjs";
 import { canonicalJson } from "../../../src/record-grammar/json.mjs";
 import { caseFiles, keyFor, sha, A, B, C, MEMO, MINUTES, MINUTES_SHA, OBS } from "./fixture.mjs";
 /** @import { CaseTexts, FixtureOptions } from "./fixture.mjs" */
+/** @import { CaseFileAssembled, CaseFileNotAssembled, CaseFileManifest } from "../../../src/public-read/casefile.mjs" */
 
 /**
  * A material's entry of the facts, as `buildCaseFile` reads it: its row, the bytes it carries as text (absent where the
@@ -16,15 +17,6 @@ import { caseFiles, keyFor, sha, A, B, C, MEMO, MINUTES, MINUTES_SHA, OBS } from
  */
 /** An obscured copy a test hands in: its row's `ref` and `sha`, the copy's bytes (put in the bucket) and, where the `ref`
  *  is on several rows, its `capture`. @typedef {{ref: string, sha: string, bytes: string, capture?: string}} G50Obscured */
-/** A file of the case file `buildCaseFile` lists: its path, kind, fingerprint, size and part.
- *  @typedef {{path: string, kind: string, sha256: string, bytes: number, part: number}} G50ListedFile */
-/** The manifest `buildCaseFile` writes, as the G50 tests read it: its format, parts and files.
- *  @typedef {{format: string, parts: readonly object[], files: G50ListedFile[]}} G50Manifest */
-/**
- * `buildCaseFile`'s answer, as its comment states it and as the G50 tests read it: built (`ok`), its manifest, its files
- * with their content, and the material it holds no bytes for (`unheld`).
- * @typedef {{ok: boolean, manifest: G50Manifest, files: Array<G50ListedFile & {content: Uint8Array}>, unheld: readonly object[]}} G50Built
- */
 /**
  * What `buildG50` takes: `caseFiles`' options, the facts' material entries from the fixture's texts, the facts' obscured
  * entries, and a change to the carried bytes after the manifest is written.
@@ -32,10 +24,13 @@ import { caseFiles, keyFor, sha, A, B, C, MEMO, MINUTES, MINUTES_SHA, OBS } from
  * @property {FixtureOptions} [fixture]
  * @property {(texts: CaseTexts) => readonly object[]} [materials]
  * @property {readonly G50Obscured[]} [obscured]
- * @property {((carried: Map<string, Uint8Array>, built: G50Built) => void) | null} [edit]
+ * @property {((carried: Map<string | null, Uint8Array>, built: CaseFileAssembled) => void) | null} [edit]
  */
 /** The case file built: `buildCaseFile`'s answer, and the parts and manifest (null when it was not built).
- *  @typedef {{built: G50Built, parts: Uint8Array[] | null, manifest: G50Manifest | null}} G50Made */
+ *  @typedef {{built: CaseFileAssembled | CaseFileNotAssembled, parts: Uint8Array[] | null, manifest: CaseFileManifest | null}} G50Made */
+
+/* a hand-on left unstated, as its callers' partial stand-ins are (listed) */
+const unstated = (v) => v;
 
 /** A text's UTF-8 bytes. @param {string} s @returns {Uint8Array} */
 export const u8 = (s) => new TextEncoder().encode(s);
@@ -94,8 +89,9 @@ export async function buildG50({ fixture = {}, materials = baseMaterials, obscur
   };
   /** @param {string} s */
   const read = async (s) => bucket.get(s) ?? null;
-  /** @type {G50Built} `buildCaseFile` states no kind: its answer as its comment states it */
-  const built = await buildCaseFile({ facts, group: "lakeshore-tenants", read });
+  /* `facts` is a partial stand-in for `PublicRead.caseFileFacts`' answer (the parts this writer reads), handed on unstated
+     (ARCH: "A conversion leaves unstated what a provider cannot yet take") */
+  const built = await buildCaseFile({ facts: unstated(facts), group: "lakeshore-tenants", read });
   if (!built.ok) return { built, parts: null, manifest: null };
   const carried = new Map(built.files.map((f) => [f.path, new Uint8Array(f.content)]));
   if (edit) edit(carried, built);
@@ -107,7 +103,12 @@ export async function buildG50({ fixture = {}, materials = baseMaterials, obscur
   const parts = [];
   for (let i = 1; i <= built.manifest.parts.length; i++) {
     const z = serialiseContainer([{ name: CG.CASE_FILE_MANIFEST_PATH, bytes: mbytes },
-      ...built.files.filter((f) => f.part === i && carried.has(f.path)).map((f) => ({ name: f.path, bytes: carried.get(f.path) }))]);
+      ...built.files.flatMap((f) => {
+        /* a path the format cannot spell builds no case file (`CASE_FILE_NOT_ASSEMBLED`): never met here */
+        if (f.part !== i || f.path === null) return [];
+        const bytes = carried.get(f.path);
+        return bytes ? [{ name: f.path, bytes }] : [];
+      })]);
     if (!z.ok) throw new Error(`g50-build: ${z.reason}`);
     /* a container serialised is always its bytes: never met */
     if (!(z.bytes instanceof Uint8Array)) throw new TypeError("g50-build: a container with no bytes");
