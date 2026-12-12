@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { noSha } from "../../../src/extraction/index.mjs";
-import { ATTEST_NOTE_MAX, TRANSCRIBE_CHECKS, contentOps } from "../../../src/content/index.mjs";
+import { ATTEST_NOTE_MAX, TRANSCRIBE_CHECKS, contentOps, contentColumnsOf } from "../../../src/content/index.mjs";
 /** @import { NoShaRefusal } from "../../../src/extraction/checks.mjs" */
 /** @import { Row, SqlValue } from "../../../src/record-core/index.mjs" */
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
@@ -226,4 +226,23 @@ test("R45: `content`'s columns content_id, capture_sha, bundle_id, extent_kind, 
   const r = w.row(`SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, stale, minted_by, cited_as, chain_kind FROM content`);
   assert.deepEqual({ ...r }, { content_id: m.content_id, capture_sha: a.sha, bundle_id: DOC, extent_kind: "pdf-page",
     extent: '{"kind":"pdf-page","page":1,"rect":null}', ref: "page 2", stale: 0, minted_by: V("bo"), cited_as: "text", chain_kind: "layer" });
+});
+
+test("R45: a row a later module reads through the read contract in its own SQL reads back through content's reader, each column it selected as the table holds it", () => {
+  const w = world();
+  const a = w.cap("a"); w.doc(DOC, [a]); w.read(a.sha, { pageCount: 3 });
+  const m = minted(w.content.mint({ bundleId: DOC, captureSha: a.sha, extent: { kind: "pdf-page", page: 1 }, mintedBy: V("bo") }));
+  const whole = w.row(`SELECT content_id, capture_sha, bundle_id, extent_kind, extent, ref, stale, minted_by, cited_as, chain_kind FROM content`);
+  assert.deepEqual(contentColumnsOf(whole), { content_id: m.content_id, capture_sha: a.sha, bundle_id: DOC, extent_kind: "pdf-page",
+    extent: '{"kind":"pdf-page","page":1,"rect":null}', ref: "page 2", stale: 0, minted_by: V("bo"), cited_as: "text", chain_kind: "layer" });
+  /* a join that selects two columns reads those two, and nothing it did not select */
+  assert.deepEqual(contentColumnsOf(w.row(`SELECT content_id, bundle_id FROM content WHERE capture_sha=?`, a.sha)),
+    { content_id: m.content_id, bundle_id: DOC });
+  /* a chain kind not determined (R14) is read as null, never dropped */
+  w.st.sql.exec(`UPDATE content SET chain_kind=NULL`);
+  assert.equal(contentColumnsOf(w.row(`SELECT chain_kind FROM content`)).chain_kind, null);
+  /* control: what is not a row, or a column not of its stated type, reads as nothing */
+  assert.deepEqual(contentColumnsOf(null), {});
+  assert.deepEqual(contentColumnsOf("content_id"), {});
+  assert.deepEqual(contentColumnsOf({ content_id: 7, stale: 2, bundle_id: null }), {});
 });

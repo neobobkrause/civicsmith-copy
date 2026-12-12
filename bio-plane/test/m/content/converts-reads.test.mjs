@@ -10,7 +10,7 @@ import { world, V, sha } from "./fixture.mjs";
 import { TRANSCRIBE_CHECKS } from "../../../src/content/index.mjs";
 import { EARNED_CAPTURE_CEILING } from "../../../src/record-grammar/index.mjs";
 /** @import { Content } from "../../../src/content/index.mjs" */
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 
 const DOC = "INFO-2026-0001-a";
 const OCR = [{ step: "pixels", extent: { kind: "pages", pages: [0, 1, 2] } },
