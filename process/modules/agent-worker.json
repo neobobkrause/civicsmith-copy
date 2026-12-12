@@ -7,7 +7,9 @@
     "agent-worker/test/",
     "agent-runner/test/worker.test.mjs"
   ],
-  "public": [],
+  "public": [
+    "agent-worker/src/answers.mjs"
+  ],
   "uses": [
     "ai-use",
     "provenance",
