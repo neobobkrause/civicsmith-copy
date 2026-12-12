@@ -36,6 +36,7 @@ import { localize } from '../setup-words/index.mjs';
  */
 /** @typedef {(position: unknown, extentKind: unknown, extent: unknown) => boolean} Covers the one containment predicate */
 /** @typedef {{ok: false, code: string, check: string, translation: string, detail: string} & Record<string, unknown>} PairRefusal */
+/** C-49.4: the refusal naming the mentions that bear on the verdict. @typedef {PairRefusal & { mentions: OtherMention[] }} UnchosenRefusal */
 
 /** DEC-49's refusal helper for this family: every code a double-quoted literal at its call site, inside a region.
  *  Each refusal carries its row's check and translation (R35; `test/m/connections/converts-position.test.mjs`).
@@ -124,7 +125,7 @@ export function checkConnectionPairCovers(pair, side, extentKind, extent, covers
  * @param {Record<string, unknown> | null | undefined} [opts.extent]
  * @param {Covers} [opts.covers]
  * @param {(grade: unknown) => number} [opts.rank]
- * @returns {PairRefusal | null} */
+ * @returns {UnchosenRefusal | null} */
 export function checkConnectionMentionUnchosen({ pairRef = null, pairOccurrence = null, pairGrade = null,
                                                  pairReached = false,
                                                  mentions = [], cut = false, extentKind, extent,
@@ -157,20 +158,18 @@ export function checkConnectionMentionUnchosen({ pairRef = null, pairOccurrence 
     const bearing = others.filter((m) => m.inside !== false);
     if (!bearing.length && !cut) return null;
     const inside = bearing.filter((m) => m.inside === true);
-    return refusal("CONNECTION_PAIR_MENTION_UNCHOSEN",
+    return { ...refusal("CONNECTION_PAIR_MENTION_UNCHOSEN",
       localize('connections.pair.the_connections_pair_v1_is', 'the connection\'s pair ({v1}) is this document\'s strongest-graded mention of the subject and was read outside {part}, but {v2}. Nobody chose which mention is on point, so whether this connection reaches the citation is undetermined', { v1: String(pairRef ?? 'unnamed'), part: String(part), v2: String(inside.length
           ? localize("connections.pair.another_mention_inside", "another mention of the same subject, {mentions}, was read inside it", { mentions: name(inside) })
           : bearing.length
             ? localize("connections.pair.another_mention_unplaced", "another mention of the same subject, {mentions}, cannot be placed and may be inside it", { mentions: name(bearing) })
-            : localize("connections.pair.not_every_mention_read", "not every mention of the subject in this document was read, and one may be inside it")) }),
-      { mentions: bearing });
+            : localize("connections.pair.not_every_mention_read", "not every mention of the subject in this document was read, and one may be inside it")) }), null), mentions: bearing };
   }
   const tied = others.filter((m) => r(m.grade) >= r(pairGrade) && m.inside !== true);
   if (!tied.length && !cut) return null;
-  return refusal("CONNECTION_PAIR_MENTION_UNCHOSEN",
+  return { ...refusal("CONNECTION_PAIR_MENTION_UNCHOSEN",
     localize('connections.pair.the_connections_pair_v1_was', 'the connection\'s pair ({v1}) was read inside {part}, but it was kept over {v2} by a tie-break — sort order, which says nothing about which mention is on point — so whether this connection reaches the citation is undetermined', { v1: String(pairRef ?? 'unnamed'), part: String(part), v2: String(tied.length
         ? localize("connections.pair.equal_grade_mention", "an equal-grade mention of the same subject, {mentions}, that is not inside it,", { mentions: name(tied) })
-        : localize("connections.pair.mentions_not_all_read", "mentions of the subject that were not all read,")) }),
-    { mentions: tied });
+        : localize("connections.pair.mentions_not_all_read", "mentions of the subject that were not all read,")) }), null), mentions: tied };
   /* END DEC-49 REGION is-mention-unchosen */
 }

@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { world, V } from "./fixture.mjs";
 import { canonicalExtent } from "../../../src/content/index.mjs";
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
-/** @import { Cell } from "../../../src/content/notice.mjs" */
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Cell } from "../../../src/content/index.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 /** @import { HeldCell, UnitGiven, StandInUnit, ReadingFacts } from "./fixture.mjs" */
 
 /** What every answer of `cellsAt` holds: its cells, or null with a reason. @typedef {{readonly cells: readonly Cell[] | null}} CellsAtAnswer */

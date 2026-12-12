@@ -29,38 +29,16 @@
 
 import {
   CONTENT_EXTENT_KINDS, CONTENT_EXTENT_A1_RE, rangeCorners, a1ToRowCol, canonicalExtent, describeExtent, contentCitedAs,
+  contentExtentKindOf,
 } from "../textchain.mjs";
 import { CONTENT_EXTENT_CHECKS } from "./checks.mjs";
 import { word, localize } from '../setup-words/index.mjs';
 
-/** @import { Rect, ContentExtentName } from "../textchain.mjs" */
+/** @import { Rect, FurtherContentExtentKinds } from "../textchain.mjs" */
 
-/** An extent naming a part of a captured document, as content's grammar READS it: a caller supplies it, so each field
- *  is read member by member and checked before use. Content owns the extent grammar, so this is its own channel (R2).
- *  `rect` is given its array shape so `Array.isArray` narrows it without widening to `any[]`; every other field is read as unknown.
- *  @typedef {{readonly [member: string]: unknown} & {readonly rect?: unknown[]}} Extent */
-/** A basis leg's flat frontmatter fields, as content's grammar reads them (`legExtent`). @typedef {{readonly [field: string]: unknown}} LegFields */
-/** A capture's context, what only the record can answer about it (`./index.mjs`' `contentContextFor`), or the
- *  document-only caller's `CONTENT_EXTENT_DOCUMENT_ONLY`. Every member is read defensively.
- *  @typedef {{readonly known?: boolean, readonly chain?: unknown[] | null, readonly pageCount?: unknown, readonly container?: Container, readonly pageBoxes?: unknown}} Ctx */
-/** A refusal in C-45's shape (DEC-49): the code, its row's `check` and member `translation`, and the figure in `detail`.
- *  @typedef {{ok: false, code: string, check: string, translation: string, detail: unknown}} Refusal */
-/** How two extents of one capture stand to each other (R6). @typedef {"same" | "narrower" | "wider" | "disjoint" | "unreadable"} ExtentRelation */
-/** "Admitted, bound not held": the level not held and the sentence naming it (R8, CPDF-22). @typedef {{level: string, why: string}} Undetermined */
-/** A capture's container extent, as the record holds it (`contentContextFor`'s `container`). Each level is
- *  independently nullable (the record may not hold it); the code's `Array.isArray`/`Number.isInteger` guards read a
- *  figure only where held. Content's own channel (R2), so a figure present is its stated type.
- *  @typedef {object} Container
- *  @property {Array<{readonly name?: string, readonly rows?: number | null, readonly cols?: number | null}> | null} [sheets]
- *  @property {number | null} [paragraphs]
- *  @property {Array<{readonly shapes?: number | null}> | null} [slides]
- *  @property {Array<{readonly rows?: number, readonly cols?: number}> | null} [tables]
- *  @property {Array<{readonly part?: string, readonly page?: number, readonly rect?: number[]}> | null} [images]
- *  @property {string | null} [format]
- *  @property {boolean | null} [office]
- *  @property {string | null} [container_name]
- *  @property {string | null} [page_images_why]
- *  @property {string | null} [kind_why] */
+/** @import { Extent, LegFields, Ctx, Refusal, ExtentRelation, Undetermined, Container } from "./extent.mjs" */
+/* The kinds this core reads and answers are stated on the public face, `./extent.mjs` (R1-R10), so its users name them
+   there; this core takes them from it. */
 
 /** `dom` is NOT in the map above and that is the point: it is refused BY NAME
  *  rather than falling through the unknown-kind arm, because the two are
@@ -271,8 +249,7 @@ export function extentRelation(outer, inner) {
   const b = /** @type {Extent | null} */ (inner && typeof inner === 'object' ? inner : null);
   if (!a || !b) return 'unreadable';
   /** @param {unknown} k @returns {boolean} */
-  const landed = (k) => Object.prototype.hasOwnProperty.call(CONTENT_EXTENT_KINDS, /** @type {string} */ (k))
-    && CONTENT_EXTENT_KINDS[/** @type {ContentExtentName} */ (k)].landed;
+  const landed = (k) => contentExtentKindOf(k)?.landed === true;   /* text-chain's reader of its eight (its R92) */
   if (!landed(a.kind) || !landed(b.kind)) return 'unreadable';
   const ca = /** @type {Extent} */ (JSON.parse(String(canonicalExtent(a))));
   const cb = /** @type {Extent} */ (JSON.parse(String(canonicalExtent(b))));
@@ -320,8 +297,10 @@ export function extentRelation(outer, inner) {
  *  for the shape of a rect it should never have been composing.
  *
  *  Returns a refusal or null. */
-/** @param {unknown} extent @param {Ctx} [ctx] @returns {Refusal | null} */
-export function checkContentExtent(extent, ctx = {}) {
+/** `further`: kinds a caller puts beside text-chain's for one question (a test's unlanded kind), read through
+ *  text-chain's `contentExtentKindOf` only for a name that is not one of its eight; nothing writes into its table.
+ *  @param {unknown} extent @param {Ctx} [ctx] @param {FurtherContentExtentKinds} [further] @returns {Refusal | null} */
+export function checkContentExtent(extent, ctx = {}, further) {
   /* DEC-49 REGION is-content-extent */
   const e = /** @type {Extent | null} */ (extent && typeof extent === 'object' ? extent : null);
   if (!e)
@@ -332,7 +311,7 @@ export function checkContentExtent(extent, ctx = {}) {
       localize('content.extent-core.dom_names_a_region', 'extent kind \'dom\' names a region of an HTML document. Nothing produces a dom address yet (CONTENT-HTML), so a row minted against one would be an address into a grammar no producer writes and no reader can evaluate'));
   /* `doc-part` (R1, R58; G167) is text-chain's canonical arm and not one of its eight kinds; its shape is judged below */
   /** @type {{readonly landed: boolean, readonly human: string | undefined} | undefined} */
-  const row = e.kind === 'doc-part' ? { landed: true, human: undefined } : CONTENT_EXTENT_KINDS[/** @type {ContentExtentName} */ (e.kind)];
+  const row = e.kind === 'doc-part' ? { landed: true, human: undefined } : contentExtentKindOf(e.kind, further) ?? undefined;
   if (!row)
     return refusal("CONTENT_EXTENT_UNREADABLE",
       localize('content.extent-core.extent_kind_string_is_not', 'extent kind \'{String}\' is not one of: {keys}', { String: String(String(e.kind).slice(0, 40)), keys: String(Object.keys(CONTENT_EXTENT_KINDS).join(', ')) }));

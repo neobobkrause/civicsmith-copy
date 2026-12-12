@@ -6,7 +6,7 @@ import { inflateSync } from "node:zlib";
 import { world, bucket, V, sha, onePagePdf } from "./fixture.mjs";
 
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 const DOC = "INFO-2026-0001-a";
 
 /** The content id of a mint that found or minted its row; anything else fails the test here. @param {MintAnswer} r @returns {string} */
