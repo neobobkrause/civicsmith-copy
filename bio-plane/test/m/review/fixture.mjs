@@ -15,14 +15,20 @@ import { localFactsOf } from "../../../src/local-facts/index.mjs";
 import { reviewCommentsRegistrar } from "../case-account/fixtures.mjs";
 import { approvalSubjectSha, reviewCommentsOf } from "../../../src/case-grammar/index.mjs";
 /** @import { DeclaredOp, ReviewHost, ActAnswer, DraftAnswer, GrantAnswer, RevokeAnswer, ReviewCopy, ReviewRefusal, ZoneFacts, ZoneCombine, PublishArgs,
- *    PublishAnswer, AckRow, ReviewCommentsArgs, ReviewCommentsAnswer, ApprovalReader, DraftRow, ReviewProvider } from "../../../src/review/index.mjs" */
+ *    PublishAnswer, ReviewCommentsArgs, ReviewCommentsAnswer, ApprovalReader, DraftRow, ReviewProvider } from "../../../src/review/index.mjs" */
 
 /** @import { Row, SqlHandle } from "../../../src/record-core/index.mjs" */
 /** A value bound to a statement, as node:sqlite takes one. @typedef {null | number | bigint | string | Uint8Array} Bound */
 /** A row this world reads back. @typedef {Row} WorldRow */
 /** An acknowledgement the test sets on case-inputs' side (its R2).
- *  @typedef {{project: string, statement: string, kind: string, by: string | null, recipient?: string | null, at: string, reason?: string | null}} SetAck */
+ *  @typedef {{project: string, statement: string, kind: string, by: string, recipient?: string | null, at: string, reason?: string | null}} SetAck */
 
+/* A reader handed to case-account's own registrar, and the stand-in for case-account that keeps it, as they are, their
+   kinds left unstated: case-account's stated `CommentsRead`
+   takes neither review's numeric `comment_id` nor its dead answer, both of which its code reads (ARCH, "A conversion
+   leaves unstated what a provider cannot yet take"); waits on case-account. */
+/** @param v */
+const unstated = (v) => v;
 /** @param {unknown} v @returns {Bound} */
 const bind = (v) => /** @type {Bound} the test's own written values */ (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 /** @param {string} ddl @returns {string[]} */
@@ -174,7 +180,7 @@ export function world({ now = NOW, injectClock = true, localFacts = undefined, c
       if (typeof fn !== "function") return registrar.malformed;
       if (this.reviewComments.length) return registrar.declared;
       this.reviewComments.push(fn);
-      return registrar.register(fn);
+      return registrar.register(unstated(fn));
     },
   };
   /* case-tensions' side: the attribution level in force (its R6). */
@@ -237,7 +243,7 @@ export function world({ now = NOW, injectClock = true, localFacts = undefined, c
   const caseGrammar = { reviewCommentsOf, approvalSubjectSha };
   /* `injectClock: false` leaves the module on its own default clock (R17's stamps as the module writes them). */
   const r = reviewOf(host, { record, membership, strength, basisVersions, publication, caseTensions, caseAuthoring,
-                             caseInputs, caseAccount, ratification, caseGrammar, ...(localFacts === undefined ? {} : { localFacts }), combine, ...(injectClock ? { now: () => clock.now } : {}) });
+                             caseInputs, caseAccount: unstated(caseAccount), ratification, caseGrammar, ...(localFacts === undefined ? {} : { localFacts }), combine, ...(injectClock ? { now: () => clock.now } : {}) });
   /* the plane migrates every module before a read (R35's zone reads local-facts, even with no profile); the host's
      local-facts is this world's own, so its table exists before any read does, as it does on the plane */
   if (localFacts === undefined) localFactsOf(host, { record, membership }).migrate();

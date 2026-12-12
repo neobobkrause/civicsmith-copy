@@ -24,6 +24,7 @@ import { word, localize } from "../setup-words/index.mjs";
  *  answer, a key of `SEARCHED_LEVEL_OUTCOMES` */
 /**
  * @typedef {Object} SearchedSubjectGiven R17: one subject the case names at a level
+ * @property {unknown} [subject] the subject; carried, never read here
  * @property {unknown} [state] its latest observation state, or null for none
  * @property {unknown} [cause] the section 5.1 key when `state` is none
  */
@@ -31,15 +32,12 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {Object} SearchedLevelGiven R17: one (level, subject_kind) partition the caller identified from the case
  * @property {string} level a key of `observation-log`'s `OBSERVATION_LEVELS`; any other is refused
  * @property {string} subject_kind a key of its `OBSERVATION_SUBJECT_KINDS`; any other is refused
- * @property {SearchedSubjectGiven[] | null} [subjects] absent or not a list is none
+ * @property {readonly SearchedSubjectGiven[] | null} [subjects] absent or not a list is none
  * @property {unknown} [unidentified] the referents not resolved to a subject; read as a whole number, zero or more
  */
-/**
- * @typedef {Object} SearchedArgs
- * @property {unknown} [at] the instant computed at; refused unless a non-blank string
- * @property {unknown} [subjectSource] a key of `SEARCHED_SUBJECT_SOURCES`; any other is refused
- * @property {SearchedLevelGiven[] | null} [levels] refused unless a list
- */
+/** @typedef {{ readonly at?: unknown, readonly subjectSource?: unknown, readonly levels?: readonly SearchedLevelGiven[] | null }}
+ *  SearchedArgs R17: `at` the instant computed at, refused unless a non-blank string; `subjectSource` a key of
+ *  `SEARCHED_SUBJECT_SOURCES`, any other refused; `levels` refused unless a list */
 /**
  * @typedef {Object} SearchedLevel R17: one level's answer, as the document writes it
  * @property {string} level
@@ -76,6 +74,10 @@ export const SEARCHED_LEVEL_OUTCOMES = Object.freeze({
   no_subjects:  localize("case-authoring.searched.this_case_names_no_subject", "this case names no subject this level could be computed over. This is NOT coverage: zero of zero is not 100%, and a level that reports it is saying the question was not askable here rather than that it was answered"),
 });
 
+/* `Array.isArray`, as a check that narrows a read-only list to its own items (it narrows one to `any[]`). */
+/** @param {unknown} x @returns {x is ReadonlyArray<unknown>} */
+const isList = (x) => Array.isArray(x);
+
 /** @type {{ readonly [kind: string]: boolean }} the one-sided table, read by a subject kind the caller names */
 const oneSidedByKind = MEANING_EVIDENCE_IS_ONE_SIDED;
 
@@ -97,7 +99,7 @@ export function searchedSection({ at = null, subjectSource = null, levels = null
     return { ok: false,
              why: localize("case-authoring.searched.a_searched_section_requires_a", "a searched section requires a subject source this vocabulary names (got '{got}'; known: {known}). THE SUBJECT SET IS THE FENCE: a section computed over the observation log's own subjects is 100% searched by construction and is a statement about the log rather than about the case",
                            { got: String(subjectSource), known: Object.keys(SEARCHED_SUBJECT_SOURCES).join(", ") }) };
-  if (!Array.isArray(levels))
+  if (!isList(levels))
     return { ok: false, why: word("case-authoring.why.searched_section_requires_levels") };
 
   /** @type {SearchedLevel[]} */
@@ -112,7 +114,7 @@ export function searchedSection({ at = null, subjectSource = null, levels = null
     if (!Object.prototype.hasOwnProperty.call(OBSERVATION_SUBJECT_KINDS, String(kind)))
       return { ok: false, why: word("case-authoring.why.searched_section_names_subject", { kind: String(kind) }) };
 
-    const subjects = Array.isArray(entry.subjects) ? entry.subjects : [];
+    const subjects = isList(entry.subjects) ? entry.subjects : [];
     const unidentified = Math.max(0, Math.floor(Number(entry.unidentified) || 0));
 
     /* §5.1's order and the one-sided refusal on top of it, asked of the constant: a meaning subject kind with no

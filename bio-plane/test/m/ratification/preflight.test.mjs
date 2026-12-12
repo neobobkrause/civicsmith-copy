@@ -72,7 +72,7 @@ async function setup({ mutate = (d) => d, edition = 1, conclusions = true, body 
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const text = fmText(mutate(cleanCase({ caseId: CASE, edition, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] })),
                       { raw: conclusions ? ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)] : [], body });
-  const docSha = w.caseDoc(CASE, edition, text);
+  const docSha = present(w.caseDoc(CASE, edition, text));
   /** @returns {SteeredFacts} */
   const facts = () => ({ ok: true, doc: { case_id: CASE, edition, doc_sha: docSha, text },
                          attribution: w.caseTensions.attributionFacts({ text, case_id: CASE, edition }),

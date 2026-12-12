@@ -278,3 +278,21 @@ test("R25 the read answers the tier proposals action-records holds (its R2), apa
   assert.ok(typeof none === "object" && !Array.isArray(none) && "says" in none, "the proposals read");
   assert.match(none.says, /no proposal/);
 });
+
+test("R13 R15 R16 R18 R23: a held bundle.md that is no text (bytes) is no readable document: each act answers NO_DOCUMENT, writes nothing and releases the lease", () => {
+  const w = world();
+  w.action(A);
+  const held = w.st.sql.exec(`SELECT content FROM files WHERE bundle_id=? AND path='bundle.md'`, A).toArray()[0];
+  assert.ok(held && typeof held.content === "string", "the action's document is held as text");
+  const acts = () => [
+    w.a.actionMove({ target: A, to: "active", reason: "go", viewer: M, author: M }),
+    w.a.actionCorrespond({ target: A, direction: "sent", at: "2026-09-02", account: "we asked", viewer: M, author: M }),
+    w.a.actionLaws({ target: A, laws: [{ level: "state", citation: "Records Act" }], viewer: M, author: M }),
+    w.a.actionRiskTier({ target: A, tier: 2, reason: "exposure", viewer: M, author: M }),
+  ];
+  w.st.sql.exec(`UPDATE files SET content=? WHERE bundle_id=? AND path='bundle.md'`, new TextEncoder().encode(held.content), A);
+  assert.deepEqual(reasons(acts()), ["NO_DOCUMENT", "NO_DOCUMENT", "NO_DOCUMENT", "NO_DOCUMENT"]);
+  /* control: the text put back, each act lands, the correspondence first of all (its lease was released above) */
+  w.st.sql.exec(`UPDATE files SET content=? WHERE bundle_id=? AND path='bundle.md'`, held.content, A);
+  assert.deepEqual(acts().map((r) => present(r, "ok").ok), [true, true, true, true]);
+});

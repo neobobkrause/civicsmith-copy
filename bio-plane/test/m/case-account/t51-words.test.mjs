@@ -13,6 +13,10 @@ import { accountShaped, reviewCommentBodyLines, REVIEW_COMMENTS_INCLUDED_MAX, AC
          COMPLETENESS_MAX } from "../../../src/case-account/index.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 /** @import { AccountSentence, ProposeArgs, CommentsRead } from "../../../src/case-account/index.mjs" */
+/** A refusal (or none), read by its members: any it lacks reads as undefined.
+ *  @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown, readonly detail?: unknown}} Coded */
+/** @param {object | null | undefined} x @returns {Coded} */
+const coded = (x) => x ?? {};
 /** @import { ReviewCommentsBody } from "../../../src/case-account/document.mjs" */
 
 const Q = "INQ-2026-0001-q", DOC = "INFO-2026-0001-a", RUN = "RUN-2026-0001", CASE = "CASE-2026-0001", AI = "class:ai";
@@ -82,7 +86,7 @@ test("R17 (DEC-327): the drafts and the judgment refuse in the key's words — N
   const args = { sentences: [{ text: "A.", cites: [], bias_statement: null }], statementCites: null, drafted: null, statement: null,
                  justification: null, excluded: [], changed: null, prepared: [], reached: null, lens: null, caseId: CASE, viewer: V("alice") };
   w.judgeAccount = () => { throw new Error("down"); };
-  assert.equal(w.cacc.accountJudged(args).refusal.detail, word("refusal.ACCOUNT_CHECK_UNDETERMINED"));
+  assert.equal(coded(w.cacc.accountJudged(args).refusal).detail, word("refusal.ACCOUNT_CHECK_UNDETERMINED"));
   w.judgeAccount = () => ({ ok: true, refusals: [] });
   assert.equal(w.cacc.accountJudged(args).refusal, null, "control: an answered judgment is no refusal");
 });

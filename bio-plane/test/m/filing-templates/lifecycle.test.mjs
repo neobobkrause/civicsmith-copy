@@ -157,7 +157,7 @@ test("R7 refusals in order: MACHINE_CANNOT_DRAFT_TEMPLATE, NO_SUCH_TEMPLATE, TEM
   refused(sub({ reviewers: [] }), "NO_REVIEWERS");
   refused(sub({ reviewers: null }), "NO_REVIEWERS");
   /* a revoked grant is not live */
-  const g = w.ft.templateReviewGrant({ version: d.version, recipient: "R", organisation: "O", secretSha: secret("x"), by: A, viewer: A });
+  const g = okOf(w.ft.templateReviewGrant({ version: d.version, recipient: "R", organisation: "O", secretSha: secret("x"), by: A, viewer: A }));
   w.ft.templateGrantRevoke({ grant: g.grant, by: A, viewer: A });
   refused(sub({ reviewers: [] }), "NO_REVIEWERS");
   assert.equal(sub({}).ok, true);
@@ -278,7 +278,7 @@ test("R10 the earlier approved version becomes updated, naming its successor, an
   w.discoverable(w.P);
   assert.equal(listedOf(w.ft.templatesFor({ viewer: V("dave") })).templates.some((t) => t.id === a.template), false, "a member outside a discoverable P still sees none of it");
   refused(wd({ by: B, viewer: B }), "NOT_AN_APPROVER"); /* an owner is not an administrator */
-  const d3 = w.ft.templateDraft({ template: a.template, text: "Three {{group}}", author: A, viewer: A });
+  const d3 = okOf(w.ft.templateDraft({ template: a.template, text: "Three {{group}}", author: A, viewer: A }));
   refused(wd({ version: d3.version }), "TEMPLATE_NOT_APPROVED");
   refused(wd({ version: "x@1" }), "NO_SUCH_TEMPLATE");
   refused(wd({ by: MACHINE }), "MACHINE_CANNOT_APPROVE_TEMPLATE");

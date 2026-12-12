@@ -21,7 +21,11 @@ const DOC = "INFO-2026-0001-a", Q = "INQ-2026-0001-q", QC = "INQ-2026-0007-c", D
 const CASE = "CASE-2026-0001", PAID = "CNT-2026-0001", PAIDC = "CNT-2026-0007";
 const NONE = { statement: [], subject_justification: [], excluded: [], what_changed: [] };
 /* `refusals` passes case-disclosures' answers through, not yet converted (`any`): each is read here by what it names */
-/** A refusal among `refusals`, by its code. @typedef {{readonly code?: unknown}} Coded */
+/** A refusal among `refusals`, read by its members: any it lacks reads as undefined. @typedef {{readonly ok?: unknown,
+ *  readonly reason?: unknown, readonly code?: unknown, readonly check?: unknown, readonly translation?: unknown,
+ *  readonly detail?: unknown, readonly outcomes?: unknown, readonly sentences?: readonly CounselSentence[]}} Coded */
+/** A refusal (or none), read by its members. @param {object | null | undefined} x @returns {Coded} */
+const coded = (x) => x ?? {};
 /** A sentence a case-disclosures refusal names. @typedef {{readonly ord?: unknown, readonly kind?: unknown}} Named */
 /** @param {string} ref */
 const finding = (ref) => ({ kind: "finding", ref, ord: null });
@@ -104,12 +108,12 @@ test("R6 (T45): an outcome is judged as a statement is — an outcome whose text
   const { w } = setup();
   w.judgeAccount = fixedDisclosures(w);
   const without = w.cacc.accountJudged(args());
-  assert.equal(without.refusals.some((/** @type {Coded} */ x) => x.code === "ACCOUNT_FACT_NOT_IN_CITED"), false, JSON.stringify(without.refusals));
+  assert.equal(without.refusals.some((x) => coded(x).code === "ACCOUNT_FACT_NOT_IN_CITED"), false, JSON.stringify(without.refusals));
   const r = w.cacc.accountJudged(args({ outcomes: [{ outcome: "OUT-1", text: "The fund repaid $55,000.", cites: [passage(PAID)] }] }));
-  const fact = r.refusals.find((/** @type {Coded} */ x) => x.code === "ACCOUNT_FACT_NOT_IN_CITED");
+  const fact = r.refusals.find((x) => coded(x).code === "ACCOUNT_FACT_NOT_IN_CITED");
   assert.ok(fact, JSON.stringify(r.refusals));
   assert.deepEqual(fact.outcomes, ["OUT-1"]);
-  assert.deepEqual(fact.sentences.map((/** @type {Named} */ x) => [x.ord, x.kind]), [[3, "outcome"]]);
+  assert.deepEqual((coded(fact).sentences ?? []).map((/** @type {Named} */ x) => [x.ord, x.kind]), [[3, "outcome"]]);
   assert.deepEqual(r.results.get(3), ["ACCOUNT_FACT_NOT_IN_CITED"]);
   assert.deepEqual([r.results.get(1), r.results.get(2)], [[], []]);
   /* the same figure as the passage holds stands */
@@ -139,15 +143,16 @@ test("R14 (T45; N892; v0.2 rule 15): a cite naming a finding, a leg, a passage o
   const snap = w.snapshot();
   const r = w.cacc.accountJudged(args({ sentences, reached }));
   const row = CASE_ACCOUNT_CHECKS.ACCOUNT_CITES_COUNSEL_MATTER;
-  assert.deepEqual([r.refusal.ok, r.refusal.reason, r.refusal.code, r.refusal.check, r.refusal.translation],
+  const rf = coded(r.refusal);
+  assert.deepEqual([rf.ok, rf.reason, rf.code, rf.check, rf.translation],
                    [false, "ACCOUNT_CITES_COUNSEL_MATTER", "ACCOUNT_CITES_COUNSEL_MATTER", row.check, row.translation]);
   assert.equal(row.translation, word("refusal.ACCOUNT_CITES_COUNSEL_MATTER"), "read by key");
-  assert.deepEqual(r.refusal.sentences.map((/** @type {CounselSentence} */ x) => [x.ord, x.cites]), [[1, [`finding:${QC}`, `leg:${QC}#1`]],
+  assert.deepEqual((rf.sentences ?? []).map((x) => [x.ord, x.cites]), [[1, [`finding:${QC}`, `leg:${QC}#1`]],
     [2, [`passage:${PAIDC}`, `material:${DC}`]]]);
   /* R17 (DEC-327): each named sentence is told in the per-sentence key's words, its number and cites filled; the refusal's own detail is the first's */
-  assert.deepEqual(r.refusal.sentences.map((/** @type {CounselSentence} */ x) => x.detail), r.refusal.sentences.map((/** @type {CounselSentence} */ x) =>
+  assert.deepEqual((rf.sentences ?? []).map((x) => x.detail), (rf.sentences ?? []).map((x) =>
     word("refusal.ACCOUNT_CITES_COUNSEL_MATTER.sentence", { n: String(x.ord), cites: x.cites.join(", ") })));
-  assert.equal(r.refusal.detail, r.refusal.sentences[0].detail);
+  assert.equal(rf.detail, rf.sentences?.[0]?.detail);
   assert.deepEqual([r.results.get(1), r.results.get(2), r.results.get(3)],
                    [["ACCOUNT_CITES_COUNSEL_MATTER"], ["ACCOUNT_CITES_COUNSEL_MATTER"], []]);
   assert.deepEqual(w.judged.at(-1)?.cited.holdings.map((h) => h.address), [`passage:${PAID}`], "no holding for the counsel matter's");
@@ -177,9 +182,9 @@ test("R14: a viewer who cannot see the counsel matter is told nothing of it — 
   /* the counsel refusal first, the judgment's after it */
   const J = { ok: false, reason: "ACCOUNT_SENTENCE_UNSUPPORTED", code: "ACCOUNT_SENTENCE_UNSUPPORTED", sentences: [{ ord: 1 }] };
   w.judgeAccount = () => ({ ok: true, refusals: [J] });
-  assert.deepEqual(w.cacc.accountJudged(args({ sentences })).refusals.map((/** @type {Coded} */ x) => x.code), ["ACCOUNT_CITES_COUNSEL_MATTER", J.code]);
+  assert.deepEqual(w.cacc.accountJudged(args({ sentences })).refusals.map((x) => coded(x).code), ["ACCOUNT_CITES_COUNSEL_MATTER", J.code]);
   w.judgeAccount = () => { throw new Error("down"); };
-  assert.deepEqual(w.cacc.accountJudged(args({ sentences })).refusals.map((/** @type {Coded} */ x) => x.code),
+  assert.deepEqual(w.cacc.accountJudged(args({ sentences })).refusals.map((x) => coded(x).code),
                    ["ACCOUNT_CITES_COUNSEL_MATTER", "ACCOUNT_CHECK_UNDETERMINED"]);
 });
 

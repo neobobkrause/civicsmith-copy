@@ -315,7 +315,7 @@ async function caseWorld({ members: ids = ["INQ-2026-9128-lead", "INQ-2026-9128-
   const conc = ids.flatMap((q) => caseConclusionRowLines(q, recorded(q)));
   const text = fmText(cleanCase({ caseId: CASE, edition: 1, project: P, members }),
                       { raw: ["case_conclusions:", ...conc], body: CASE_BODY });
-  const docSha = w.caseDoc(CASE, 1, text, { owner: P });
+  const docSha = present(w.caseDoc(CASE, 1, text, { owner: P }));
   /** @type {SteeredFacts} */
   const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
     attribution: { reached: [], legacy: [], stated: [], current: [] }, signers: w.credentials.attestingKeys(),
@@ -464,7 +464,7 @@ test("R2, R8 (grounds): op=caseratify's gate runs the same arm over the document
     const conc = w.r.caseConclusionFor(P, GQ, V("iris"), "open");
     const text = fmText(d, { raw: ["case_conclusions:", ...caseConclusionRowLines(GQ, conc)],
                              body: CASE_BODY });
-    const docSha = w.caseDoc(CASE, 1, text);
+    const docSha = present(w.caseDoc(CASE, 1, text));
     w.pub.facts.set(`${CASE}#1`, unstated({ ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
       attribution: { reached: [], legacy: [], stated: [], current: [] }, signers: w.credentials.attestingKeys(),
       memberBasis: { [GQ]: GROUNDED }, priorCase: null }));
@@ -505,7 +505,7 @@ async function twoFindingCase() {
   /** @type {[string, Readonly<ConclusionRowSource> | null][]} */
   const rows = members.map((m) => [m.id, w.r.caseConclusionFor(P, m.id, V("iris"), "open")]);
   const text = caseMd({ caseId: CASE, edition: 1, project: P, members, conclusions: rows, rowLines: caseConclusionRowLines });
-  const docSha = w.caseDoc(CASE, 1, text);
+  const docSha = present(w.caseDoc(CASE, 1, text));
   /** @type {ActRead} */
   const c = await w.r.ratifyCaseDocument({ caseId: CASE, edition: 1, docSha, sigArmored: await signCase(iris, CASE, 1, docSha),
                                      attestorKey: iris.keyB64, attestorMember: "iris", gateVersion: GATE_VERSION,

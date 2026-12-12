@@ -10,6 +10,11 @@ import { reviewOf } from "../../../src/review/index.mjs";
 import { sha as shaOf, drafted, copied } from "./fixture.mjs";
 /** @import { Review, ReviewCopy, ReviewRefusal, DraftList, Finding } from "../../../src/review/index.mjs" */
 /** @import { BasisVersions } from "../../../src/basis-versions/index.mjs" */
+/* A host handed on as it is, its kind left unstated: duties' and case-tensions' stated hosts state rows that leave out the bytes (`Uint8Array`) node:sqlite
+   hands back, which this fixture's storage answers as the plane's does (ARCH, "A conversion leaves unstated what a provider
+   cannot yet take"); waits on duties and case-tensions. */
+/** @param v */
+const unstated = (v) => v;
 
 const DOC = "INFO-2026-0001-a";
 const Q = "INQ-2026-0001-q", OWN = "INQ-2026-0002-o", NONE = "INQ-2026-0003-n";
@@ -25,7 +30,7 @@ function setup() {
   for (const q of [Q, OWN, NONE])
     w.finding(q, [{ target: DOC }], { state: "open", lines: readingLines("first", [DOC], q === OWN ? OWN_WORDS : CLAIM) });
   const P = w.project("Team", "alice", [Q, OWN, NONE], { extra: [...currentLines(Q), ...currentLines(OWN).slice(1), ...currentLines(NONE).slice(1)] });
-  const r = reviewOf(w.host, { record: w.record, membership: w.membership, strength: w.strength,
+  const r = reviewOf(unstated(w.host), { record: w.record, membership: w.membership, strength: w.strength,
     basisVersions: w.basisVersions, publication: w.publication, caseAuthoring: w.ca, caseInputs: w.ci,
     caseAccount: w.cacc, ratification: w.ratification, now: () => w.clock.ms });
   return { w, P, r };

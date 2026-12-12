@@ -86,7 +86,7 @@ async function sitting() {
   const conc = FINDINGS.flatMap((q) => caseConclusionRowLines(q, w.r.caseConclusionFor(P, q, V("iris"), "open")));
   const text = fmText(cleanCase({ caseId: CASE, edition: 1, project: P, members: FINDINGS.map((id) => ({ id, pin: w.sha(id) })) }),
                       { raw: ["case_conclusions:", ...conc], body: CASE_BODY });
-  const docSha = w.caseDoc(CASE, 1, text, { owner: P });
+  const docSha = present(w.caseDoc(CASE, 1, text, { owner: P }));
   /** @type {SteeredFacts} */
   const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
     attribution: { reached: [], legacy: [], stated: [], current: [] },
