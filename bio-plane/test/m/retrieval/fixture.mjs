@@ -42,6 +42,10 @@ import { retrievalOf, observationOf } from "../../../src/retrieval/index.mjs";
  *             bound?: string | null, result_kind?: string | null, result_ref?: string | null, detail?: string | null}} Observed */
 /** A unit's extent, as `unit` writes it. @typedef {{kind: string, [key: string]: unknown}} UnitExtent */
 
+/* A store handed on to a provider whose stated row type does not yet take every value node:sqlite answers (it leaves out
+   `Uint8Array`): left unstated, a place outside the standard until the provider states it. */
+/** @param {any} v @returns {any} */
+const unstated = (v) => v;
 /** @param {string | Uint8Array} s @returns {string} */
 export const sha = (s) => createHash("sha256").update(typeof s === "string" ? Buffer.from(s, "utf8") : s).digest("hex");
 /** A value bound as the double binds it: undefined is null, a boolean 1 or 0, every other binding as it is (node:sqlite
@@ -249,7 +253,7 @@ export function world({ members = ["ann", "vera"], admins = [], now = Date.parse
                extraction: { driftFor: () => w0.drift,
                              /* R108: the real extraction's own `progressOf`, over this store (made when first asked) */
                              progressOf: (/** @type {string[]} */ shas) => (realExtraction ??= extractionOf(host, { record, membership })).progressOf(shas) } };
-  const log = OL.observationLogOf(host, { record, membership, provenance: null, extraction: null });
+  const log = OL.observationLogOf(unstated(host), { record, membership, provenance: null, extraction: null });
   /* The run authority's resolver ai-runs registers (observation-log R13): the runs each viewer may read. */
   log.registerAuthority("run", (run, viewer) => (w0.runs[run] || []).includes(String(viewer)));
   const w1 = Object.assign(w0, { log, observation: observationOf(log, st.sql) });
