@@ -68,7 +68,9 @@ test("R5 a document left out recreates in part; the fetched document completes i
   const r = await imp(w, cf);
   assert.equal(r.ok, true);
   assert.equal(results(r)[A], "recreated_in_part");
-  const memoSha = cf.manifest.files.find((x) => x.path === memoPath).sha256;
+  const memo = cf.manifest.files.find((x) => x.path === memoPath);
+  assert.ok(memo, "the manifest lists the memo");
+  const memoSha = memo.sha256;
   const fa = recreation(r).findings.find((f) => f.finding === A);
   assert.ok(fa);
   assert.ok(JSON.stringify(fa.missing).includes(memoSha), "the gap names the memo's fingerprint");
