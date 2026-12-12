@@ -37,7 +37,7 @@ test("R4 with no recipe, total without a column is refused NO_COLUMN naming it, 
   const { w, send } = await world();
   const r = await send("total");
   assert.equal(code(r), "NO_COLUMN");
-  if (r.ok) assert.fail("refused");
+  if (r.ok || "prefix" in r) assert.fail("refused");   /* a MINT_EXHAUSTED (it names a prefix) is no refusal of the act */
   assert.equal(r.field, "column");
   assert.equal(code(await send("share")), "NO_COLUMN");
   assert.equal(code(await send("total", { column: "nope" })), "NO_SUCH_COLUMN");
@@ -60,7 +60,7 @@ test("R4 with no recipe, share, ratio and difference are over the rows whose col
   for (const kind of ["share", "ratio", "difference"]) {
     const x = await send(kind, { column: "dept" });
     assert.equal(code(x), "NO_PART", kind);
-    if (x.ok) assert.fail("refused");
+    if (x.ok || "prefix" in x) assert.fail("refused");   /* a MINT_EXHAUSTED (it names a prefix) is no refusal of the act */
     assert.equal(x.field, "part");
   }
   assert.equal(w.count("calculations"), 3);

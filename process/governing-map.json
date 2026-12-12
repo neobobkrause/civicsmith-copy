@@ -136,7 +136,7 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7677,
+      "bytes": 7603,
       "header": null,
       "lines": 70,
       "last_section": null,
@@ -357,9 +357,9 @@
           "key": "process/decisions/arch.md§acquisition states its callers own kinds ownhosts renderadmit"
         },
         {
-          "subject": "Further providers state their own code (civil-time, id-spaces,",
+          "subject": "Further providers state their own code — arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md",
           "line": 47,
-          "key": "process/decisions/arch.md§further providers state their own code civil time"
+          "key": "process/decisions/arch.md§further providers state their own code arch further"
         },
         {
           "subject": "Unknown values a module reads from its own",
@@ -482,7 +482,7 @@
       "path": "process/decisions/arch/a-conversion-leaves-unstated-what-a-provider-cannot-yet-take.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 2473,
+      "bytes": 3005,
       "header": null,
       "lines": 4,
       "last_section": null,
@@ -802,15 +802,15 @@
       "path": "process/decisions/arch/further-providers-state-their-own-code-civil-time-id-spaces-subresources-record-.md",
       "group": "record-arch",
       "kind": "subject",
-      "bytes": 3217,
+      "bytes": 3914,
       "header": null,
-      "lines": 10,
+      "lines": 13,
       "last_section": null,
       "homes": [
         {
-          "subject": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities)",
+          "subject": "Further providers state their own code",
           "line": 1,
-          "key": "Further providers state their own code (civil-time, id-spaces, subresources, record-core, attestation, entities)"
+          "key": "Further providers state their own code"
         }
       ]
     },

@@ -16,7 +16,11 @@ import { connectionsOf } from "../../../src/connections/index.mjs";
 import { legEarningOf } from "../../../src/leg-earning/index.mjs";
 import { stepsOf, STEPS_TABLES, FOLLOWS_TABLE } from "../../../src/steps/index.mjs";
 import { word } from "../../../src/setup-words/index.mjs";
-/** @import { DrawingReader, StepsColumns } from "../../../src/steps/index.mjs" */
+/** @import { DrawingReader, StepsColumns, StepCreateArgs, ListenerRefusal, Steps } from "../../../src/steps/index.mjs" */
+/** @import { RecordCore } from "../../../src/record-core/index.mjs" */
+/** @import { Membership } from "../../../src/membership/index.mjs" */
+/** @import { Promotion, PromoteAnswer } from "../../../src/promotion/index.mjs" */
+/** @import { ObservationLog } from "../../../src/observation-log/index.mjs" */
 
 /** A value SQLite stores, as node:sqlite binds it. @typedef {null | number | bigint | string | Uint8Array} Bound */
 /**
@@ -31,6 +35,36 @@ import { word } from "../../../src/setup-words/index.mjs";
  * @property {<T>(fn: () => T) => T} transactionSync
  */
 /** A leg of an inquiry's basis, as `inquiryMd` writes it. @typedef {{target: string, [field: string]: string | number | boolean}} Leg */
+/**
+ * The world `world()` makes: `steps` and the real modules it uses over one test database, and the test's writers, each
+ * writing a row as the module that owns it writes it.
+ * @typedef {Object} World
+ * @property {TestStorage} st the database
+ * @property {{storage: TestStorage}} host the host every module is made over
+ * @property {RecordCore} record
+ * @property {Membership} membership
+ * @property {Promotion} promotion
+ * @property {ObservationLog} observationLog
+ * @property {DrawingReader | null} legEarning
+ * @property {Steps} s the real `steps`, made over the modules above
+ * @property {string} clock the instant the world's clock starts from; each reading of it moves one second on
+ * @property {(q: string, ...a: unknown[]) => StepsColumns[]} rows every row a query answers
+ * @property {() => void} tick moves the clock one second on
+ * @property {(id: string, opts?: {type?: string, project?: string, title?: string}) => string} bundle a bundle (an inquiry
+ *   by default), as record-core holds it; its id
+ * @property {(project: string, member: string, opts?: {owner?: boolean, state?: string}) => void} participant a member
+ *   of a project, joined by default, as membership holds it
+ * @property {(id: string, setting: string, owner: string, title: string) => void} project a project at a sight setting,
+ *   its owner joined
+ * @property {(q: string, ...ps: string[]) => void} draw each project draws on question `q` (cites it)
+ * @property {() => ListenerRefusal | {ok: true, module: string}} runs registers a run holder: Ann's assistant holds RUN-1
+ * @property {(args?: StepCreateArgs) => string} step a step created (on Q by Ann unless `args` say otherwise); its id
+ * @property {(id: string, legs?: Leg[]) => PromoteAnswer} promote promotes inquiry `id` with `legs` as its basis
+ * @property {(sha: string, bundle: string) => void} capture a capture filed in a bundle, as provenance's `register` holds it
+ * @property {(id: string, sha: string, bundle: string) => void} passage a passage of a capture, as content holds it
+ * @property {() => string[]} tables the names of every steps table
+ * @property {() => string} snapshot every row of every steps table, for "nothing was written"
+ */
 
 /** @param {unknown} v @returns {Bound} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : /** @type {Bound} a test's own binding */ (v));
@@ -77,12 +111,14 @@ export const P1 = "PROJ-2026-0001", P2 = "PROJ-2026-0002", PH = "PROJ-2026-0003"
 export const Q = "INQ-2026-0001-q", Q2 = "INQ-2026-0002-r", QP1 = "INQ-2026-0003-p", QH = "INQ-2026-0004-h";
 
 /** The world. `opts.zone` false holds no time zone; `opts.legEarning` replaces the stand-in (null: none at all).
- *  @param {{zone?: boolean, legEarning?: DrawingReader | null}} [opts] */
+ *  @param {{zone?: boolean, legEarning?: DrawingReader | null}} [opts] @returns {World} */
 export function world(opts = {}) {
   const st = storage();
   const host = { storage: st };
   const bare = RECORD_SCHEMA.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   for (const t of bare.split(";")) if (t.trim()) st.db.exec(t);
+  /* the world's clock: `clock.at` is where it starts, and each reading moves one second on */
+  const clock = { at: NOW, tick: 0 };
   const record = recordOf(host, { evidence: null, evidencePrefix: "bio/captures/" });
   record.migrate();
   const membership = membershipOf(host, { record });
@@ -91,7 +127,7 @@ export function world(opts = {}) {
   promotion.registerFact("producingGroup", "instance-setup", () => "test-group");
   promotion.registerFact("citedBy", "connections", () => []);
   promotion.registerFact("caseMember", "publication", () => false);
-  const observationLog = observationLogOf(host, { record, membership, provenance: null, extraction: null, now: () => Date.parse(clockNow()) });
+  const observationLog = observationLogOf(host, { record, membership, provenance: null, extraction: null, now: () => Date.parse(clock.at) });
   observationLog.migrate();
   const prov = provenanceOf(host, { record, membership, promotion, now: () => NOW });
   prov.migrate();
@@ -102,65 +138,67 @@ export function world(opts = {}) {
   const entities = entitiesOf(host, { record, membership, provenance: prov, now: () => NOW });
   entities.migrate();
   /* connections makes over the same host the record, membership, promotion, content, extraction and entities made
-     above (each the one instance per host), and takes a capture that answers no link, never reached here */
-  const connections = connectionsOf(host, { capture: { resolveLinks() { throw new TypeError("no capture in this world"); } } });
+     above (each the one instance per host), and its own capture, which no test here reaches */
+  const connections = connectionsOf(host, {});
   connections.migrate();
   const legEarning = opts.legEarning !== undefined ? opts.legEarning
     : legEarningOf(host, { record, membership, promotion, content, connections, entities, provenance: prov, now: () => NOW });
-  let tick = 0;
-  /** @returns {string} */
-  function clockNow() { return w ? w.clock : NOW; }
-  const w = {
-    st, host, record, membership, promotion, observationLog, legEarning, clock: NOW,
-    /** @param {string} q @param {...unknown} a */
-    rows: (q, ...a) => [...st.sql.exec(q, ...a)],
-    tick() { tick++; },
-  };
-  const now = () => { const t = Date.parse(w.clock) + 1000 * tick++; return new Date(t).toISOString(); };
+  const now = () => { const t = Date.parse(clock.at) + 1000 * clock.tick++; return new Date(t).toISOString(); };
   const view = opts.zone === false ? () => null : () => ({ time_zone: { value: "America/Los_Angeles" } });
-  w.s = stepsOf(host, { record, membership, promotion, observationLog, legEarning, view, now });
+  const s = stepsOf(host, { record, membership, promotion, observationLog, legEarning, view, now });
   for (const [m, role] of [["ann", "member"], ["bob", "member"], ["cat", "member"], ["dan", "member"], ["out", "member"], ["boss", "admin"]])
     st.sql.exec(`INSERT INTO members (member_id, cover, handle, role, status, created, updated) VALUES (?, 'c', ?, ?, 'active', '2026-01-01', '2026-01-01')`, m, `${m}-h`, role);
-  w.bundle = (id, { type = "inquiry", project = "", title = `t ${id}` } = {}) => {
+  /** @param {string} id @param {{type?: string, project?: string, title?: string}} [opts] @returns {string} */
+  const bundle = (id, { type = "inquiry", project = "", title = `t ${id}` } = {}) => {
     st.sql.exec(`INSERT OR IGNORE INTO bundles (bundle_id, object_type, group_id, title, current_state, created, last_updated, bundle_sha, row_version, project)
                  VALUES (?, ?, 'g', ?, 'open', '2026-01-01', '2026-01-01', 'x', 1, ?)`, id, type, title, project ?? "");
     return id;
   };
-  w.participant = (project, member, { owner = false, state = "joined" } = {}) =>
+  /** @param {string} project @param {string} member @param {{owner?: boolean, state?: string}} [opts] @returns {void} */
+  const participant = (project, member, { owner = false, state = "joined" } = {}) => {
     st.sql.exec(`INSERT OR REPLACE INTO project_participants (project_id, member_id, state, owner, created, updated, joined_at)
                  VALUES (?, ?, ?, ?, '2026-01-01', '2026-01-01', '2026-01-01')`, project, member, state, owner ? 1 : 0);
-  w.project = (id, setting, owner, title) => {
-    w.bundle(id, { type: "project", title });
+  };
+  /** @param {string} id @param {string} setting @param {string} owner @param {string} title @returns {void} */
+  const project = (id, setting, owner, title) => {
+    bundle(id, { type: "project", title });
     st.sql.exec(`INSERT OR REPLACE INTO project_sight (project_id, setting) VALUES (?, ?)`, id, setting);
-    w.participant(id, owner, { owner: true });
+    participant(id, owner, { owner: true });
   };
-  w.project(P1, "discoverable", "ann", "Project One");
-  w.participant(P1, "bob");
-  w.project(P2, "discoverable", "bob", "Project Two");
-  w.project(PH, "hidden", "cat", "Hidden Project");
-  w.project(PD, "discoverable", "dan", "Project Dee");
-  w.bundle(Q); w.bundle(Q2); w.bundle(QP1, { project: P1 }); w.bundle(QH, { project: PH });
-  /** Projects drawing on a question: each project's document cites it (connections' `refs`, R19's projection). */
-  w.draw = (q, ...ps) => { for (const p of ps) st.sql.exec(`INSERT OR IGNORE INTO refs (bundle_id, target_id, kind) VALUES (?, ?, 'cites')`, p, q); };
-  /* a machine holding run R1 for Ann */
-  w.runs = () => w.s.registerRunHolder("ai-runs", (by, run) => (by === AI && run === "RUN-1" ? { enabled_by: "ann-h's assistant", principal: ANN } : null));
-  /** A step, created by `by` (Ann by default), its id; throws when refused. */
-  w.step = (args = {}) => {
-    const r = w.s.stepCreate({ place: { questions: [Q] }, work: "Ask the clerk for the 2025 contract file", by: ANN, ...args });
-    if (!r.ok) throw new Error(`fixture stepCreate refused: ${JSON.stringify(r)}`);
-    return r.step;
+  /** @param {string} q @param {...unknown} a @returns {StepsColumns[]} */
+  const rows = (q, ...a) => [...st.sql.exec(q, ...a)];
+  const tables = () => [...STEPS_TABLES.map((t) => t.name), FOLLOWS_TABLE];
+  /** @type {World} */
+  const w = {
+    st, host, record, membership, promotion, observationLog, legEarning, s, rows, bundle, participant, project, tables,
+    get clock() { return clock.at; },
+    set clock(at) { clock.at = at; },
+    tick() { clock.tick++; },
+    /** Projects drawing on a question: each project's document cites it (connections' `refs`, R19's projection). */
+    draw: (q, ...ps) => { for (const p of ps) st.sql.exec(`INSERT OR IGNORE INTO refs (bundle_id, target_id, kind) VALUES (?, ?, 'cites')`, p, q); },
+    /* a machine holding run R1 for Ann */
+    runs: () => s.registerRunHolder("ai-runs", (by, run) => (by === AI && run === "RUN-1" ? { enabled_by: "ann-h's assistant", principal: ANN } : null)),
+    step: (args = {}) => {
+      const r = s.stepCreate({ place: { questions: [Q] }, work: "Ask the clerk for the 2025 contract file", by: ANN, ...args });
+      if (!r.ok) throw new Error(`fixture stepCreate refused: ${JSON.stringify(r)}`);
+      return r.step;
+    },
+    promote: (id, legs) => promotion.promote({ bundleId: id, base: null, snapKey: `k-${id}`, author: ANN,
+      files: [{ path: "bundle.md", text: inquiryMd(id, legs) }], meta: { object_type: "inquiry" } }),
+    /* a capture filed in a bundle (provenance's `register`, R48), and a passage of it (content's `content`, R45), as
+       their owners write them */
+    capture: (sha, bundle) => { st.sql.exec(`INSERT INTO register (capture_sha, bundle_id, path, encoding, bytes, registered)
+                                              VALUES (?, ?, 'd.pdf', 'binary', 1, ?)`, sha, bundle, NOW); },
+    passage: (id, sha, bundle) => { st.sql.exec(`INSERT INTO content (content_id, capture_sha, bundle_id, extent_kind, extent, ref, minted_by, at)
+                                                  VALUES (?, ?, ?, 'document', '{}', 'whole', 'plane', ?)`, id, sha, bundle, NOW); },
+    snapshot: () => JSON.stringify(tables().map((t) => rows(`SELECT * FROM ${t}`))),
   };
-  w.promote = (id, legs) => promotion.promote({ bundleId: id, base: null, snapKey: `k-${id}`, author: ANN,
-    files: [{ path: "bundle.md", text: inquiryMd(id, legs) }], meta: { object_type: "inquiry" } });
-  /** A capture filed in a bundle (provenance's `register`, R48), and a passage of it (content's `content`, R45), as
-   *  their owners write them. */
-  w.capture = (sha, bundle) => st.sql.exec(`INSERT INTO register (capture_sha, bundle_id, path, encoding, bytes, registered)
-                                            VALUES (?, ?, 'd.pdf', 'binary', 1, ?)`, sha, bundle, NOW);
-  w.passage = (id, sha, bundle) => st.sql.exec(`INSERT INTO content (content_id, capture_sha, bundle_id, extent_kind, extent, ref, minted_by, at)
-                                                VALUES (?, ?, ?, 'document', '{}', 'whole', 'plane', ?)`, id, sha, bundle, NOW);
-  w.tables = () => [...STEPS_TABLES.map((t) => t.name), FOLLOWS_TABLE];
-  /** Every row of every steps table, for "nothing was written". */
-  w.snapshot = () => JSON.stringify(w.tables().map((t) => w.rows(`SELECT * FROM ${t}`)));
+  project(P1, "discoverable", "ann", "Project One");
+  participant(P1, "bob");
+  project(P2, "discoverable", "bob", "Project Two");
+  project(PH, "hidden", "cat", "Hidden Project");
+  project(PD, "discoverable", "dan", "Project Dee");
+  bundle(Q); bundle(Q2); bundle(QP1, { project: P1 }); bundle(QH, { project: PH });
   return w;
 }
 

@@ -46,7 +46,7 @@ import { word, localize } from "../setup-words/index.mjs";
 
 /** @import { RecordCore, MintExhausted } from "../record-core/index.mjs" */
 /** @import { Membership, ExistenceRefusal, NoSuchProjectRefusal, NotTheOwnerRefusal, RowRefusal } from "../membership/index.mjs" */
-/** @import { ObservationLog } from "../observation-log/index.mjs" */
+/** @import { Resolver } from "../observation-log/index.mjs" */
 /** @import { Dec } from "../calc-grammar/decimal.mjs" */
 /** @import { Row } from "../record-core/index.mjs" */
 /** @import { ProposalState } from "../record-grammar/labels.mjs" */
@@ -86,6 +86,19 @@ export { STEPS_SCHEMA, STEPS_TABLES, FOLLOWS_TABLE, STEPS_CHECKS };
  * @property {(args: {id: string, after: string | null, limit: number}) => unknown} [projectsDrawingOnPaged]
  * @property {(args: {id: string | null, viewer: Viewer}) => unknown} [projectsShownOn]
  */
+/** What a registration with a module it uses answers: an ok flag, else a refusal naming its reason or code. @typedef {{readonly ok?: unknown, readonly reason?: unknown, readonly code?: unknown} | null | undefined} Registered */
+/**
+ * `observation-log`'s members this module calls, and no others: its resolver registration for authority kind `step`
+ * (its R13; R18) and its later-found listener (its R37; R23), made by `stepsOf`; whether a viewer sees a look's row (its
+ * R13) and a step's looks (its R13), read for R6, R9 and R23; and a lead's read (its R18, R21), for a lead a step
+ * produced (R9).
+ * @typedef {Object} StepsLog
+ * @property {(kind: "step", resolve: Resolver) => Registered} registerAuthority
+ * @property {(module: string, fn: (arg: {earlier: Row, observation: Row}) => unknown) => Registered} onLookAnswered
+ * @property {(row: Row | null | undefined, viewer: Viewer) => boolean} rowVisible
+ * @property {(kind: "step", authority: string, arg: {limit: number}) => Row[]} byAuthority
+ * @property {(arg: {id: string, viewer: Viewer, limit: number}) => unknown} leadRead
+ */
 /** The active jurisdiction view, the part R12's local day reads. @typedef {{readonly time_zone?: {readonly value?: unknown} | null | undefined}} ZoneView */
 /**
  * What `stepsOf` reads on its first call for a host: each module it uses (the real one on the same host when not
@@ -94,7 +107,7 @@ export { STEPS_SCHEMA, STEPS_TABLES, FOLLOWS_TABLE, STEPS_CHECKS };
  * @property {RecordCore} [record]
  * @property {Membership} [membership]
  * @property {Promotion} [promotion]
- * @property {ObservationLog} [observationLog]
+ * @property {StepsLog} [observationLog]
  * @property {DrawingReader | null} [legEarning]
  * @property {(() => ZoneView | null | undefined) | null} [view]
  * @property {(() => string) | null} [now]
@@ -104,7 +117,7 @@ export { STEPS_SCHEMA, STEPS_TABLES, FOLLOWS_TABLE, STEPS_CHECKS };
  * @typedef {Object} StepsParts
  * @property {RecordCore} record
  * @property {Membership} membership
- * @property {ObservationLog} observationLog
+ * @property {StepsLog} observationLog
  * @property {DrawingReader | null} [legEarning]
  * @property {StepsHost | null} [host]
  * @property {(() => ZoneView | null | undefined) | null} [view]
@@ -442,11 +455,69 @@ export function stepsOf(host, deps = {}) {
   return s;
 }
 
+/* ---- each act's and read's argument and answer, named for its callers (R1–R30) ---- */
+
+/** What `step` is handed. @typedef {{step?: unknown, viewer?: Viewer}} StepArgs */
+/** What `step` answers. @typedef {({ok: true} & StepView) | StepsRefusal} StepAnswer */
+/** What `stepsOn` is handed. @typedef {{question?: string | null, viewer?: Viewer, state?: unknown, after?: unknown, limit?: unknown}} StepsOnArgs */
+/** What `stepsOn` answers. @typedef {({ok: true, question: string | null, projects: ShownOn} & StepPage) | StepsRefusal} StepsOnAnswer */
+/** What `stepsIn` is handed. @typedef {{project?: string | null, viewer?: Viewer, state?: unknown, after?: unknown, limit?: unknown}} StepsInArgs */
+/** What `stepsIn` answers. @typedef {({ok: true, project: string | null} & StepPage) | ExistenceRefusal<string | null> | NoSuchProjectRefusal<string | null>} StepsInAnswer */
+/** What `stepsOfGroup` is handed. @typedef {{viewer?: Viewer, state?: unknown, after?: unknown, limit?: unknown}} StepsOfGroupArgs */
+/** What `stepsOfGroup` answers. @typedef {{ok: true} & StepPage} StepsOfGroupAnswer */
+/** What `stepCreate` answers. @typedef {Created | StepsRefusal | ProjectRefusal | MintExhausted} StepCreateAnswer */
+/** What `stepStart` is handed. @typedef {{step?: unknown, by?: Viewer}} StepStartArgs */
+/** What `stepStart` answers. @typedef {{ok: true, step: string, state: "underway", already: true} | {ok: true, step: string, state: "underway", from: string, at: string} | StepsRefusal | ProjectRefusal} StepStartAnswer */
+/** What `stepEnd` is handed. @typedef {{step?: unknown, end?: string | null, outcomes?: unknown, learned?: unknown, reason?: unknown, by?: Viewer}} StepEndArgs */
+/** What `stepEnd` answers. @typedef {{ok: true, step: string, state: string | null, at: string} | StepsRefusal | ProjectRefusal} StepEndAnswer */
+/** What `stepOutcome` is handed. @typedef {{step?: unknown, question?: string | null, outcome?: string | null, by?: Viewer}} StepOutcomeArgs */
+/** What `stepOutcome` answers. @typedef {{ok: true, step: string, question?: string | null, outcome: string | null, at: string} | StepsRefusal | ProjectRefusal} StepOutcomeAnswer */
+/** What `stepLearn` is handed. @typedef {{step?: unknown, text?: unknown, by?: Viewer}} StepLearnArgs */
+/** What `stepLearn` answers. @typedef {{ok: true, step: string, at: string} | StepsRefusal | ProjectRefusal} StepLearnAnswer */
+/** What `stepDelete` is handed. @typedef {{step?: unknown, question?: string | null, by?: Viewer}} StepDeleteArgs */
+/** What `stepDelete` answers. @typedef {{ok: true, step: string, removed: {question: string}, deleted: false} | {ok: true, step: string, deleted: true} | StepsRefusal | ProjectRefusal} StepDeleteAnswer */
+/** What `stepsLike` is handed. @typedef {{work?: unknown, questions?: unknown, viewer?: Viewer, limit?: unknown}} StepsLikeArgs */
+/** What `stepsLike` answers. @typedef {{ok: true, steps: LikeStep[], limit: number, truncated: boolean}} StepsLikeAnswer */
+/** What `stepRefer` is handed. @typedef {{step?: unknown, question?: string | null, by?: Viewer}} StepReferArgs */
+/** What `stepRefer` answers. @typedef {{ok: true, step: string, question: string | null, already: true} | {ok: true, step: string, question: string | null, at: string} | StepsRefusal | ProjectRefusal} StepReferAnswer */
+/** What `stepProduct` is handed. @typedef {{step?: unknown, record?: unknown, by?: Viewer}} StepProductArgs */
+/** What `stepProduct` answers. @typedef {Tied | StepsRefusal | ProjectRefusal} StepProductAnswer */
+/** What `recordProduct` is handed. @typedef {{step?: unknown, record?: unknown, by?: Viewer}} RecordProductArgs */
+/** What `recordProduct` answers. @typedef {Tied | StepsRefusal} RecordProductAnswer */
+/** What `productsOf` is handed. @typedef {{step?: unknown, viewer?: Viewer}} ProductsOfArgs */
+/** What `productsOf` answers. @typedef {{ok: true, step: string, products: {kind: string, id: string, by: string | null, at: string}[], looks: Row[]} | StepsRefusal} ProductsOfAnswer */
+/** What `stepsOf` is handed. @typedef {{record?: unknown, viewer?: Viewer}} StepsOfArgs */
+/** What `stepsOf` answers. @typedef {{ok: true, record: ProductRef, steps: ({step: string, work: string} & ({questions: string[]} | {project: string | null} | {group: true}))[]} | StepsRefusal} StepsOfAnswer */
+/** What `stepWait` is handed. @typedef {{step?: unknown, on?: unknown, by?: Viewer}} StepWaitArgs */
+/** What `stepWait` answers. @typedef {{ok: true, step: string, wait: number, at: string} | StepsRefusal | ProjectRefusal} StepWaitAnswer */
+/** What `stepWaitRemove` is handed. @typedef {{wait?: number | string | null, by?: Viewer}} StepWaitRemoveArgs */
+/** What `stepWaitRemove` answers. @typedef {{ok: true, step: string, wait: number, removed: true, at: string} | StepsRefusal} StepWaitRemoveAnswer */
+/** What `stepByWhen` is handed. @typedef {{step?: unknown, byWhen?: unknown, by?: Viewer}} StepByWhenArgs */
+/** What `stepByWhen` answers. @typedef {{ok: true, step: string, byWhen: ByWhen | null, at: string} | StepsRefusal | ProjectRefusal} StepByWhenAnswer */
+/** What `stepReminder` is handed. @typedef {{step?: unknown, at?: unknown, by?: Viewer}} StepReminderArgs */
+/** What `stepReminder` answers. @typedef {{ok: true, step: string, day: string, at: string} | StepsRefusal | ProjectRefusal} StepReminderAnswer */
+/** What `stepCostAdd` is handed. @typedef {{step?: unknown, kind?: unknown, amount?: unknown, currency?: unknown, what?: unknown, by?: Viewer}} StepCostAddArgs */
+/** What `stepCostAdd` answers. @typedef {{ok: true, step: string, cost: number, at: string} | StepsRefusal | ProjectRefusal} StepCostAddAnswer */
+/** What `stepCostRemove` is handed. @typedef {{cost?: number | string | null, by?: Viewer}} StepCostRemoveArgs */
+/** What `stepCostRemove` answers. @typedef {{ok: true, step: string, cost: number, removed: true, at: string} | StepsRefusal} StepCostRemoveAnswer */
+/** What `costMessage` is handed. @typedef {{step?: unknown, text?: unknown, by?: Viewer}} CostMessageArgs */
+/** What `costMessage` answers. @typedef {{ok: true, step: string, message: number, at: string} | StepsRefusal} CostMessageAnswer */
+/** What `costMessages` is handed. @typedef {{viewer?: Viewer}} CostMessagesArgs */
+/** What `costMessages` answers. @typedef {{ok: true, messages: {message: number, step: string, text: string, writer: string | null, at: string}[]}} CostMessagesAnswer */
+/** What `questionFollow` is handed. @typedef {{question?: string | null, on?: unknown, by?: Viewer}} QuestionFollowArgs */
+/** What `questionFollow` answers. @typedef {{ok: true, question: string | null, following: boolean, at: string} | StepsRefusal} QuestionFollowAnswer */
+/** What `following` is handed. @typedef {{question?: string | null, viewer?: Viewer}} FollowingArgs */
+/** What `following` answers. @typedef {{ok: true, question: string | null, choice: "following" | "stopped" | "none"} | StepsRefusal} FollowingAnswer */
+/** What `stepAccept` is handed. @typedef {{proposal?: number | string | null, form?: unknown, work?: unknown, project?: string | null, reason?: unknown, by?: Viewer}} StepAcceptArgs */
+/** What `stepAccept` answers. @typedef {{ok: true, proposal: number, form: string, step: string, acceptance: Acceptance, at: string, alike: LikeStep[] | undefined} | StepsRefusal | ProjectRefusal | NotJoinedRefusal | MintExhausted} StepAcceptAnswer */
+/** What `stepProposals` is handed. @typedef {{viewer?: Viewer, after?: unknown, limit?: unknown}} StepProposalsArgs */
+/** What `stepProposals` answers. @typedef {{ok: true, proposals: ProposalView[], limit: number, truncated: boolean, next: {after: number} | null}} StepProposalsAnswer */
+
 export class Steps {
   /** @type {StepsSql} */ #sql;
   /** @type {RecordCore} */ #record;
   /** @type {Membership} */ #membership;
-  /** @type {ObservationLog} */ #log;
+  /** @type {StepsLog} */ #log;
   /** @type {DrawingReader | null} */ #legEarning;
   /** @type {StepsHost | null} */ #host;
   /** @type {(() => ZoneView | null | undefined) | null} */ #viewFn;
@@ -847,7 +918,7 @@ export class Steps {
   }
 
   /** R4: `step({step, viewer})`.
-   *  @param {{step?: unknown, viewer?: Viewer}} [args] @returns {({ok: true} & StepView) | StepsRefusal} */
+   *  @param {StepArgs} [args] @returns {StepAnswer} */
   step({ step = null, viewer = null } = {}) {
     try {
       const row = this.#held(step);
@@ -876,8 +947,8 @@ export class Steps {
 
   /** R4: `stepsOn({question, viewer, state?, after?, limit?})`: the work done on a question; its header answers the
    *  question's `projects`, leg-earning R14's answer for this viewer.
-   *  @param {{question?: string | null, viewer?: Viewer, state?: unknown, after?: unknown, limit?: unknown}} [args]
-   *  @returns {({ok: true, question: string | null, projects: ShownOn} & StepPage) | StepsRefusal} */
+   *  @param {StepsOnArgs} [args]
+   *  @returns {StepsOnAnswer} */
   stepsOn({ question = null, viewer = null, state = null, after = null, limit = undefined } = {}) {
     try {
       if (!this.#questionSeen(question, viewer))
@@ -897,8 +968,8 @@ export class Steps {
   }
 
   /** R4: `stepsIn({project, viewer, ...})`: a project's own steps, to a viewer at FULL sight of it.
-   *  @param {{project?: string | null, viewer?: Viewer, state?: unknown, after?: unknown, limit?: unknown}} [args]
-   *  @returns {({ok: true, project: string | null} & StepPage) | ExistenceRefusal<string | null> | NoSuchProjectRefusal<string | null>} */
+   *  @param {StepsInArgs} [args]
+   *  @returns {StepsInAnswer} */
   stepsIn({ project = null, viewer = null, state = null, after = null, limit = undefined } = {}) {
     try {
       const b = filled(project) ? this.#record.bundleInfo(project) : null;
@@ -911,7 +982,7 @@ export class Steps {
   }
 
   /** R4: `stepsOfGroup({viewer, ...})`: the group's own steps, to an active member.
-   *  @param {{viewer?: Viewer, state?: unknown, after?: unknown, limit?: unknown}} [args] @returns {{ok: true} & StepPage} */
+   *  @param {StepsOfGroupArgs} [args] @returns {StepsOfGroupAnswer} */
   stepsOfGroup({ viewer = null, state = null, after = null, limit = undefined } = {}) {
     try {
       const rows = /** @type {StepRow[]} decodes its own table */ (this.#rows(`SELECT * FROM steps WHERE place_kind = 'group' ORDER BY step_id`));
@@ -975,7 +1046,7 @@ export class Steps {
   /** R1: `stepCreate({place, work, byWhen?, project?, by, run?})` records a step at `planned`. A machine names the run
    *  it holds (`run`). A member is answered R7's matches beside her new step (R8).
    *  @param {StepCreateArgs} [args]
-   *  @returns {Created | StepsRefusal | ProjectRefusal | MintExhausted} */
+   *  @returns {StepCreateAnswer} */
   stepCreate({ place = null, work = null, byWhen = null, project = null, by = null, run = null } = {}) {
     if (!filled(work) || chars(work.trim()) > WORK_MAX) return refuse("STEP_NO_WORK", `the work is the doer's words, 1–${WORK_MAX} characters`);
     const c = this.#creator(by, run);
@@ -1004,8 +1075,10 @@ export class Steps {
     }
     const at = this.#at();
     const made = this.#record.transact(/** @returns {{ok: true, step: string} | MintExhausted} */ () => {
-      const id = this.#record.allocId("STP", at.slice(0, 4));
-      if (!id || !filled(id.id)) return isObj(id) && /** @type {{readonly ok?: unknown}} */ (id).ok === false ? /** @type {MintExhausted} allocId's refusal, `ok` false */ (id) : mintExhausted("STP");
+      const allocated = this.#record.allocId("STP", at.slice(0, 4));
+      if ("ok" in allocated) return allocated;           /* allocId's refusal (record-core R1, R76) */
+      const id = allocated;
+      if (!filled(id.id)) return mintExhausted("STP");
       this.#sql.exec(`INSERT INTO steps (step_id, place_kind, project_id, work, work_norm, doer_member, enabled_by, run, created_by,
                       taken_in, state, by_when_json, by_when_by, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         id.id, p.kind, p.project ?? null, work, norm, actor.member, actor.machine ? creator.enabledBy : null,
@@ -1062,8 +1135,8 @@ export class Steps {
   /* ---- state and outcome (R5) ---- */
 
   /** R5: `stepStart({step, by})`: planned to underway; an ended or set-aside step reopens, recorded.
-   *  @param {{step?: unknown, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, state: "underway", already: true} | {ok: true, step: string, state: "underway", from: string, at: string} | StepsRefusal | ProjectRefusal} */
+   *  @param {StepStartArgs} [args]
+   *  @returns {StepStartAnswer} */
   stepStart({ step = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepStart");
     if (g.refusal) return g.refusal;
@@ -1112,8 +1185,8 @@ export class Steps {
 
   /** R5: `stepEnd({step, end, outcomes?, learned?, reason?, by})`: `ended` or `set_aside`. A machine ends only its own
    *  step, `ended` with every outcome undetermined or `set_aside` with its reason, and writes no learned line.
-   *  @param {{step?: unknown, end?: string | null, outcomes?: unknown, learned?: unknown, reason?: unknown, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, state: string | null, at: string} | StepsRefusal | ProjectRefusal} */
+   *  @param {StepEndArgs} [args]
+   *  @returns {StepEndAnswer} */
   stepEnd({ step = null, end = null, outcomes = null, learned = null, reason = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepEnd");
     if (g.refusal) return g.refusal;
@@ -1143,8 +1216,8 @@ export class Steps {
   }
 
   /** R5: `stepOutcome({step, question?, outcome, by})`: a member sets or revises an outcome, kept with who and when.
-   *  @param {{step?: unknown, question?: string | null, outcome?: string | null, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, question?: string | null, outcome: string | null, at: string} | StepsRefusal | ProjectRefusal} */
+   *  @param {StepOutcomeArgs} [args]
+   *  @returns {StepOutcomeAnswer} */
   stepOutcome({ step = null, question = null, outcome = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepOutcome", { memberOnly: true });
     if (g.refusal) return g.refusal;
@@ -1159,7 +1232,7 @@ export class Steps {
   }
 
   /** R10: `stepLearn({step, text, by})`: the member's own words on what was learned, revisable by its writer with history.
-   *  @param {{step?: unknown, text?: unknown, by?: Viewer}} [args] @returns {{ok: true, step: string, at: string} | StepsRefusal | ProjectRefusal} */
+   *  @param {StepLearnArgs} [args] @returns {StepLearnAnswer} */
   stepLearn({ step = null, text = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepLearn", { memberOnly: true });
     if (g.refusal) return g.refusal;
@@ -1175,8 +1248,8 @@ export class Steps {
 
   /** R6: `stepDelete({step, question?, by})`: an untouched step goes outright; a shared one loses only the named
    *  question's reference, and the last reference's removal deletes it. A deletion leaves no row.
-   *  @param {{step?: unknown, question?: string | null, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, removed: {question: string}, deleted: false} | {ok: true, step: string, deleted: true} | StepsRefusal | ProjectRefusal} */
+   *  @param {StepDeleteArgs} [args]
+   *  @returns {StepDeleteAnswer} */
   stepDelete({ step = null, question = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepDelete");
     if (g.refusal) return g.refusal;
@@ -1206,8 +1279,8 @@ export class Steps {
 
   /** R7: `stepsLike({work, questions?, viewer, limit?})`: the steps the viewer sees whose work matches, open and ended
    *  alike, best first, at most 50.
-   *  @param {{work?: unknown, questions?: unknown, viewer?: Viewer, limit?: unknown}} [args]
-   *  @returns {{ok: true, steps: LikeStep[], limit: number, truncated: boolean}} */
+   *  @param {StepsLikeArgs} [args]
+   *  @returns {StepsLikeAnswer} */
   stepsLike({ work = null, questions = null, viewer = null, limit = undefined } = {}) {
     const lim = limitOf(limit, { default: LIKE_MAX, max: LIKE_MAX });
     const norm = normaliseWork(work);
@@ -1234,8 +1307,8 @@ export class Steps {
   }
 
   /** R7: `stepRefer({step, question, by})`: a question's reference to an existing step on questions.
-   *  @param {{step?: unknown, question?: string | null, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, question: string | null, already: true} | {ok: true, step: string, question: string | null, at: string} | StepsRefusal | ProjectRefusal} */
+   *  @param {StepReferArgs} [args]
+   *  @returns {StepReferAnswer} */
   stepRefer({ step = null, question = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepRefer");
     if (g.refusal) return g.refusal;
@@ -1315,8 +1388,8 @@ export class Steps {
   }
 
   /** R9: `stepProduct({step, record, by})`: a member ties to a step a record she may see (a chance find).
-   *  @param {{step?: unknown, record?: unknown, by?: Viewer}} [args]
-   *  @returns {Tied | StepsRefusal | ProjectRefusal} */
+   *  @param {StepProductArgs} [args]
+   *  @returns {StepProductAnswer} */
   stepProduct({ step = null, record = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepProduct", { memberOnly: true });
     if (g.refusal) return g.refusal;
@@ -1329,8 +1402,8 @@ export class Steps {
 
   /** R9: `recordProduct({step, record, by})`: the in-process door for `capture-requests`, `ai-runs`, `run-productions`
    *  and `control-plane`, which have made the product themselves: its form is checked, and the step must be held.
-   *  @param {{step?: unknown, record?: unknown, by?: Viewer}} [args]
-   *  @returns {Tied | StepsRefusal} */
+   *  @param {RecordProductArgs} [args]
+   *  @returns {RecordProductAnswer} */
   recordProduct({ step = null, record = null, by = null } = {}) {
     const row = this.#held(step);
     if (!row) return Steps.#noStep(step);
@@ -1340,8 +1413,8 @@ export class Steps {
   }
 
   /** R9: `productsOf({step, viewer})`: the products and looks the viewer may see, the rest left out uncounted.
-   *  @param {{step?: unknown, viewer?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, products: {kind: string, id: string, by: string | null, at: string}[], looks: Row[]} | StepsRefusal} */
+   *  @param {ProductsOfArgs} [args]
+   *  @returns {ProductsOfAnswer} */
   productsOf({ step = null, viewer = null } = {}) {
     try {
       const row = this.#held(step);
@@ -1356,8 +1429,8 @@ export class Steps {
 
   /** R9: `stepsOf({record, viewer})`: the steps that produced a record, and their questions; none for a record no step
    *  produced.
-   *  @param {{record?: unknown, viewer?: Viewer}} [args]
-   *  @returns {{ok: true, record: ProductRef, steps: ({step: string, work: string} & ({questions: string[]} | {project: string | null} | {group: true}))[]} | StepsRefusal} */
+   *  @param {StepsOfArgs} [args]
+   *  @returns {StepsOfAnswer} */
   stepsOf({ record = null, viewer = null } = {}) {
     const p = Steps.#product(record);
     if (p.refusal) return p.refusal;
@@ -1406,8 +1479,8 @@ export class Steps {
   }
 
   /** R11: `stepWait({step, on, by})`, `on` one of `{step}`, `{arrival: {kind, id}}`, `{date}`.
-   *  @param {{step?: unknown, on?: unknown, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, wait: number, at: string} | StepsRefusal | ProjectRefusal} */
+   *  @param {StepWaitArgs} [args]
+   *  @returns {StepWaitAnswer} */
   stepWait({ step = null, on = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepWait");
     if (g.refusal) return g.refusal;
@@ -1443,8 +1516,8 @@ export class Steps {
   }
 
   /** R11: `stepWaitRemove({wait, by})`: the wait ends, recorded with who and when.
-   *  @param {{wait?: number | string | null, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, wait: number, removed: true, at: string} | StepsRefusal} */
+   *  @param {StepWaitRemoveArgs} [args]
+   *  @returns {StepWaitRemoveAnswer} */
   stepWaitRemove({ wait = null, by = null } = {}) {
     const w = Number.isSafeInteger(Number(wait)) ? /** @type {WaitRow | null | undefined} decodes its own table */ (this.#one(`SELECT * FROM step_waits WHERE wait_id = ? AND removed_at IS NULL`, Number(wait))) : null;
     const g = w ? this.#gate(w.step_id, by, "stepWaitRemove") : null;
@@ -1478,8 +1551,8 @@ export class Steps {
   }
 
   /** R12: `stepByWhen({step, byWhen, by})`: a member sets (or, with null, clears) the date; she alone is told it is due.
-   *  @param {{step?: unknown, byWhen?: unknown, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, byWhen: ByWhen | null, at: string} | StepsRefusal | ProjectRefusal} */
+   *  @param {StepByWhenArgs} [args]
+   *  @returns {StepByWhenAnswer} */
   stepByWhen({ step = null, byWhen = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepByWhen", { memberOnly: true });
     if (g.refusal) return g.refusal;
@@ -1494,8 +1567,8 @@ export class Steps {
   }
 
   /** R12: `stepReminder({step, at, by})`: a reminder on the day `at` (a calendar day), answered by `stepsDue` to her alone.
-   *  @param {{step?: unknown, at?: unknown, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, day: string, at: string} | StepsRefusal | ProjectRefusal} */
+   *  @param {StepReminderArgs} [args]
+   *  @returns {StepReminderAnswer} */
   stepReminder({ step = null, at = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepReminder", { memberOnly: true });
     if (g.refusal) return g.refusal;
@@ -1542,8 +1615,8 @@ export class Steps {
   /* ---- money cost (R13–R15) ---- */
 
   /** R13: `stepCostAdd({step, kind, amount, currency, what, by})`, appended with who and when.
-   *  @param {{step?: unknown, kind?: unknown, amount?: unknown, currency?: unknown, what?: unknown, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, cost: number, at: string} | StepsRefusal | ProjectRefusal} */
+   *  @param {StepCostAddArgs} [args]
+   *  @returns {StepCostAddAnswer} */
   stepCostAdd({ step = null, kind = null, amount = null, currency = null, what = null, by = null } = {}) {
     const g = this.#gate(step, by, "stepCostAdd", { memberOnly: true });
     if (g.refusal) return g.refusal;
@@ -1561,8 +1634,8 @@ export class Steps {
   }
 
   /** R13: `stepCostRemove({cost, by})`, by its writer only, recorded.
-   *  @param {{cost?: number | string | null, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, cost: number, removed: true, at: string} | StepsRefusal} */
+   *  @param {StepCostRemoveArgs} [args]
+   *  @returns {StepCostRemoveAnswer} */
   stepCostRemove({ cost = null, by = null } = {}) {
     const c = Number.isSafeInteger(Number(cost)) ? /** @type {CostRow | null | undefined} decodes its own table */ (this.#one(`SELECT * FROM step_costs WHERE cost_id = ? AND removed_at IS NULL`, Number(cost))) : null;
     const a = this.#actor(by);
@@ -1619,8 +1692,8 @@ export class Steps {
 
   /** R15: `costMessage({step, text, by})`: an owner of a project R14 answers for the step relays her text, once, to the
    *  owners of each other such project.
-   *  @param {{step?: unknown, text?: unknown, by?: Viewer}} [args]
-   *  @returns {{ok: true, step: string, message: number, at: string} | StepsRefusal} */
+   *  @param {CostMessageArgs} [args]
+   *  @returns {CostMessageAnswer} */
   costMessage({ step = null, text = null, by = null } = {}) {
     const a = this.#actor(by);
     if (a && a.machine) return refuse("STEP_MEMBER_ONLY", "a cost message is a member's own words");
@@ -1643,8 +1716,8 @@ export class Steps {
 
   /** R15: `costMessages({viewer})`: the messages relayed to her, newest first, each with its text and its writer's
    *  handle, naming no project.
-   *  @param {{viewer?: Viewer}} [args]
-   *  @returns {{ok: true, messages: {message: number, step: string, text: string, writer: string | null, at: string}[]}} */
+   *  @param {CostMessagesArgs} [args]
+   *  @returns {CostMessagesAnswer} */
   costMessages({ viewer = null } = {}) {
     const member = this.#memberOf(viewer);
     if (!member) return { ok: true, messages: [] };
@@ -1657,8 +1730,8 @@ export class Steps {
   /* ---- following a question (R16, R17) ---- */
 
   /** R16: `questionFollow({question, on, by})`: a member's own choice to follow a question she may see, or to stop.
-   *  @param {{question?: string | null, on?: unknown, by?: Viewer}} [args]
-   *  @returns {{ok: true, question: string | null, following: boolean, at: string} | StepsRefusal} */
+   *  @param {QuestionFollowArgs} [args]
+   *  @returns {QuestionFollowAnswer} */
   questionFollow({ question = null, on = null, by = null } = {}) {
     const a = this.#actor(by);
     if (a && a.machine) return refuse("STEP_MEMBER_ONLY", "following a question is a member's own choice");
@@ -1674,8 +1747,8 @@ export class Steps {
   }
 
   /** R16: `following({question, viewer})`: her own choice, to her alone.
-   *  @param {{question?: string | null, viewer?: Viewer}} [args]
-   *  @returns {{ok: true, question: string | null, choice: "following" | "stopped" | "none"} | StepsRefusal} */
+   *  @param {FollowingArgs} [args]
+   *  @returns {FollowingAnswer} */
   following({ question = null, viewer = null } = {}) {
     const member = this.#memberOf(viewer);
     if (!member || !this.#questionSeen(question, viewer))
@@ -1806,8 +1879,8 @@ export class Steps {
   }
 
   /** R24: `stepProposals({viewer, after?, limit?})`: the proposals the viewer sees, a set-aside one with its reason.
-   *  @param {{viewer?: Viewer, after?: unknown, limit?: unknown}} [args]
-   *  @returns {{ok: true, proposals: ProposalView[], limit: number, truncated: boolean, next: {after: number} | null}} */
+   *  @param {StepProposalsArgs} [args]
+   *  @returns {StepProposalsAnswer} */
   stepProposals({ viewer = null, after = null, limit = undefined } = {}) {
     const lim = limitOf(limit, READ_LIMIT);
     const from = Number.isSafeInteger(Number(after)) && after !== null && after !== "" ? Number(after) : 0;
@@ -1849,9 +1922,8 @@ export class Steps {
 
   /** R24: `stepAccept({proposal, form, work?, project?, reason?, by})`: a member takes a proposal up as proposed, edited
    *  with her `work`, or sets it aside (`reason`) for her own step; the record keeps which (record-grammar R52).
-   *  @param {{proposal?: number | string | null, form?: unknown, work?: unknown, project?: string | null, reason?: unknown, by?: Viewer}} [args]
-   *  @returns {{ok: true, proposal: number, form: string, step: string, acceptance: Acceptance, at: string, alike: LikeStep[] | undefined}
-   *    | StepsRefusal | ProjectRefusal | NotJoinedRefusal | MintExhausted} */
+   *  @param {StepAcceptArgs} [args]
+   *  @returns {StepAcceptAnswer} */
   stepAccept({ proposal = null, form = null, work = null, project = null, reason = null, by = null } = {}) {
     const a = this.#actor(by);
     if (a && a.machine) return refuse("STEP_MEMBER_ONLY", "accepting a proposed step is a member's act");

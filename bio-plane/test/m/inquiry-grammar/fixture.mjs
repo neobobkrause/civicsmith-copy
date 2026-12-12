@@ -10,12 +10,12 @@ import RECORDED from "./golden.json" with { type: "json" };
 /** @import { BundleInput, BundleGrammar } from "../../../src/record-grammar/bundle.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 
-/* The golden file's kinds, as the catalogue recorded them. A finding is record-grammar's in its members; its severity is
-   read as the text it was recorded as. */
+/* The golden file's kinds, as the catalogue recorded them. A finding is record-grammar's in its members, its severity
+   one of record-grammar's three, as every recorded finding's is. */
 /**
  * @typedef {Object} GoldenFinding
  * @property {string} check
- * @property {string} severity
+ * @property {'error' | 'warn' | 'info'} severity
  * @property {string} message
  * @property {boolean | undefined} [repairable]
  * @property {string[] | undefined} [repairs]

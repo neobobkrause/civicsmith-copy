@@ -16,7 +16,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world, block, version, merge, V } from "./fixture.mjs";
 /** @import { VersionActAnswer, VersionActArgs } from "../../../src/basis-versions/index.mjs" */
-/** @import { ConcludeAnswer, ConcludeArgs } from "../../../src/basis-versions/conclude.mjs" */
+/** @import { ConcludeAnswer, ConcludeArgs } from "../../../src/basis-versions/index.mjs" */
 /** @import { World, BlockRow } from "./fixture.mjs" */
 
 /** What either act answers. @typedef {VersionActAnswer | ConcludeAnswer} ActAnswer */
@@ -121,6 +121,7 @@ test("R33, R13, R16: at a DISCOVERABLE project the viewer cannot see, versioncur
     for (const o of opts) {
       const r = f(w, P, o);
       assert.deepEqual(r, own, `${name}: relayed unchanged`);
+      assert.ok(r, `${name}: refused`);
       assert.deepEqual([r.ok, said(r, "reason"), said(r, "code"), said(r, "check"), r.project, said(r, "name")],
         [false, "PROJECT_SEEN_NOT_A_PARTICIPANT", "PROJECT_SEEN_NOT_A_PARTICIPANT", "C-70.1", P, TITLE_P], name);
       assert.equal(typeof said(r, "translation"), "string");
