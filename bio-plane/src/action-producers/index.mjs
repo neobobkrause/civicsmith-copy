@@ -163,20 +163,23 @@ export { ACTION_KEYS, WORDS_CANON, KEPT } from "./words.mjs";
 /** One producer's answer: its items and its bound. @typedef {{items: ActionItem[], bound: Bound}} Produced */
 /** R13: the items, and the facts beside them. @typedef {{items: ActionItem[], facts: ActionFacts}} ActionItems */
 /** R24 (action-clocks R23): the office or venue a group's own date is owed at, as action-clocks answers it.
- *  @typedef {{kind: "office", role: string, body: unknown} | {kind: "venue", action_kind: string, name: string | null}} HeldVenue */
-/** R10 (following R24): the watch a question asks of, as following answers it (its kind and end as it states them).
- *  @typedef {{kind: unknown, id: string | null, ends: unknown}} WatchSeen */
+ *  An office's `body` is the body the record states in words, else null.
+ *  @typedef {{kind: "office", role: string, body: string | null} | {kind: "venue", action_kind: string, name: string | null}} HeldVenue */
+/** R10 (following R24): the watch a question asks of, as following answers it: its kind, its id and its present end
+ *  date, each as following states it in words, else null.
+ *  @typedef {{kind: string | null, id: string | null, ends: string | null}} WatchSeen */
 /** A value an item's subject or basis names, as the providers and the record answer it and this module states it.
  *  @typedef {JsonValue | SqlValue | HeldVenue | WatchSeen | undefined} ItemValue */
 /** An item's subject: what it is about (`kind`, `id`), with the facts it names. @typedef {{kind: string, [field: string]: ItemValue}} ItemSubject */
 /** An item's basis: the provider read it rests on (`source`), the facts it read, and how. @typedef {{source: string, [field: string]: ItemValue}} ItemBasis */
+/** An item's class (queue-producers' Terms; NOTIFICATIONS, the three classes). @typedef {"CONDITION" | "OBLIGATION" | "FINDING"} ItemClass */
 /**
  * An item (queue-producers' Terms): a CONDITION, OBLIGATION or FINDING of one `kind`, keyed by `id`, homed (`case`),
  * due on a local day where its subject is (R18), routed to its `recipients` and never assigned, its doors leading its
  * `options` (R11); its sentences by key where `summary_key` and `detail_key` name one (R23).
  * @typedef {Object} ActionItem
  * @property {string} id
- * @property {string} class
+ * @property {ItemClass} class
  * @property {string} kind
  * @property {Homes} case
  * @property {string | null} [due]
@@ -795,6 +798,17 @@ export class ActionProducers {
     return null;
   }
 
+  /** R24 (action-clocks R23): the office or venue an entry is owed at, as this module's item states it: the office's
+   *  role and, where the record states one in words, its body; the venue's action kind and name. Null when none is held. */
+  /** @param {{readonly kind: "office", readonly role: string, readonly body: unknown} | {readonly kind: "venue", readonly action_kind: string, readonly name: string | null} | null | undefined} v
+   *  @returns {HeldVenue | null} */
+  static #heldVenue(v) {
+    if (!v || typeof v !== "object") return null;
+    if (v.kind === "office") return { kind: "office", role: v.role, body: typeof v.body === "string" ? v.body : null };
+    if (v.kind === "venue") return { kind: "venue", action_kind: v.action_kind, name: v.name ?? null };
+    return null;
+  }
+
   /** R21: the door stating this entry met or waived: the action's revision (`op=promote`), keyed to the action and the
    *  entry's position, changing only that entry's `status` to `met` or `waived`. */
   /** @param {string} action @param {number} entry @returns {EntryStateDoor} */
@@ -879,7 +893,7 @@ export class ActionProducers {
                  project: e.project ?? null, created_by: e.created_by ?? null, owed_by: e.owed_by ?? null, steps,
                  recipients_rule: to.rule, zone, words: key,
                  ...(e.noticed_by ? { noticed_by: e.noticed_by, duty_watch_end: alone.end } : {}),
-                 ...(e.owed_by === "group" ? { venue: e.venue && typeof e.venue === "object" ? e.venue : null,
+                 ...(e.owed_by === "group" ? { venue: ActionProducers.#heldVenue(e.venue),
                                                venue_why: "venue_why" in e && typeof e.venue_why === "string" ? e.venue_why : null } : {}),
                  local_day: typeof e.local_day === "string" ? e.local_day : null,
                  basis_of: e.basis_of && typeof e.basis_of === "object" ? e.basis_of : null,
@@ -1074,7 +1088,9 @@ export class ActionProducers {
       const project = typeof m.project === "string" && m.project && visible(m.project) !== null ? m.project : null;
       const age = ActionProducers.#instantAge(m.marked_at, now, "no_mark_instant", "the mark carries no instant this producer can read");
       const said = m.note ? ` ("${m.note}")` : "";
-      const common = { class: "OBLIGATION", kind: "litigation-hold", age, assignee: null, assignee_role: null, recipients };
+      /** @type {ItemClass} */
+      const cls = "OBLIGATION";
+      const common = { class: cls, kind: "litigation-hold", age, assignee: null, assignee_role: null, recipients };
       /** @param {{[field: string]: ItemValue}} where @param {{[field: string]: ItemValue}} extra @param {string} detail @returns {ItemBasis} */
       const basisOf = (where, extra, detail) => ({ source: "action-holds.holdsDue", ...where, note: m.note ?? null,
         marked_by: marker, marked_at: m.marked_at ?? null, project, recipients_rule: "administrators_and_marker", ...extra,
@@ -1559,7 +1575,7 @@ export class ActionProducers {
       const recipients = membersOf(q.recipients);
       if (!recipients.includes(me)) continue;
       const project = projectOf(q.plan);
-      const w = q.watch && typeof q.watch === "object" ? q.watch : { kind: undefined, id: undefined, ends: undefined };
+      const w = ActionProducers.#watchSeen(q.watch);
       const offered = Array.isArray(q.offered) ? q.offered : [];
       const relied = q.relied_on === true || offered.length === 0;
       const why = q.cause === "promises_met" ? word("action-producers.promise_plan_matters")
@@ -1569,8 +1585,7 @@ export class ActionProducers {
         class: "OBLIGATION",
         kind: "watch-keep-or-stop",
         case: this.#projectHomes(project, viewer),
-        subject: { kind: "plan", id: q.plan, project, link: q.link, watch: { kind: w.kind ?? null, id: w.id ?? null,
-                   ends: w.ends ?? null }, cause: q.cause ?? null, relied_on: relied },
+        subject: { kind: "plan", id: q.plan, project, link: q.link, watch: { ...w }, cause: q.cause ?? null, relied_on: relied },
         /* R23: the summary by key on every entry; the detail by key where `watchanswer` is offered; a relied-on
            entry keeps its present detail (the key would offer what following R25 refuses, WATCH_RELIED_ON) */
         summary: say("queue.watch-keep-or-stop.summary", { what: ActionProducers.#watchWords(w) }),
@@ -1578,8 +1593,7 @@ export class ActionProducers {
         ...(relied
           ? { detail: `${why}. This watch is relied on elsewhere, so it is shown here and not offered for keeping or stopping.` }
           : { detail: say("queue.watch-keep-or-stop.detail", { plan: q.plan }), detail_key: "queue.watch-keep-or-stop.detail" }),
-        basis: { source: "following.watchQuestions", link: q.link, plan: q.plan, project, watch: { kind: w.kind ?? null,
-                 id: w.id ?? null, ends: w.ends ?? null }, cause: q.cause ?? null, due_at: q.due_at ?? null,
+        basis: { source: "following.watchQuestions", link: q.link, plan: q.plan, project, watch: { ...w }, cause: q.cause ?? null, due_at: q.due_at ?? null,
                  relied_on: relied, offered, recipients, recipients_rule: "following",
                  bound: { pages_bound: ActionProducers.QUEUE_ACTION_PAGES, truncated: page.truncated },
                  detail: localize("action-producers.index.a_watchs_once_only_question", "a watch's once-only question is following's (its R24): due when the plan closes or every promise its matters adopted reads met, to the link's author while an active member who may see the plan, else the project's active owners, else the administrators (a standing question's to its author alone). It is raised once and leaves when the link is answered or its watch ends.") },
@@ -1591,6 +1605,15 @@ export class ActionProducers {
       });
     }
     return { items: out, bound };
+  }
+
+  /** R10 (following R24): the watch a question asks of, as this module's item states it: its kind, id and present end
+   *  date where following states each in words, else null. */
+  /** @param {{readonly kind?: unknown, readonly id?: unknown, readonly ends?: unknown} | null | undefined} w @returns {WatchSeen} */
+  static #watchSeen(w) {
+    /** @param {unknown} x @returns {string | null} */
+    const s = (x) => (typeof x === "string" ? x : null);
+    return w && typeof w === "object" ? { kind: s(w.kind), id: s(w.id), ends: s(w.ends) } : { kind: null, id: null, ends: null };
   }
 
   /** R23: a watch in words for `{what}`: its kind and what it watches ("the follow F-1"), else "this watch". */
