@@ -13,7 +13,7 @@ import { membershipOf, viewerPredicate } from "../../../src/membership/index.mjs
 import { actionProducersOf } from "../../../src/action-producers/index.mjs";
 import { escalationsDue as escalationsDueFixture } from "../escalation/fixtures.mjs";
 import { planRead as planReadFixture } from "../action-plans/fixtures.mjs";
-/** @import { ActionItems, ActionItem } from "../../../src/action-producers/index.mjs" */
+/** @import { ActionItems, ActionItem, Homes, HomeCase } from "../../../src/action-producers/index.mjs" */
 
 export const NOW = Date.parse("2026-09-01T00:00:00Z");
 export const iso = (/** @type {number} */ ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -61,22 +61,29 @@ export function world(fakes = {}) {
   /* The caller's R7 walk: every inquiry and project upward by basis legs and cites, through the viewer's gate. */
   const homesOf = (/** @type {string} */ viewer) => (/** @type {string[]} */ subjects) => {
     const gate = viewerPredicate(viewer);
-    const seen = new Set(subjects), found = [];
+    const seen = new Set(subjects);
+    /** @type {HomeCase[]} */
+    const found = [];
     let frontier = [...subjects], depth = 0;
     while (frontier.length && depth < 6) {
       depth += 1;
+      /** @type {string[]} */
       const next = [];
       for (const n of frontier)
         for (const r of db.prepare(`SELECT bundle_id FROM inquiry_basis WHERE target_id=? UNION SELECT bundle_id FROM refs WHERE target_id=? AND kind='cites'`).all(n, n)) {
-          if (seen.has(r.bundle_id)) continue;
-          seen.add(r.bundle_id); next.push(r.bundle_id);
-          const b = db.prepare(`SELECT b.bundle_id, b.object_type FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`).get(r.bundle_id, ...gate.args.map(bind));
-          if (b && ["inquiry", "project"].includes(b.object_type)) found.push({ id: b.bundle_id, type: b.object_type, depth });
+          const up = r.bundle_id;
+          if (typeof up !== "string" || seen.has(up)) continue;
+          seen.add(up); next.push(up);
+          const b = db.prepare(`SELECT b.bundle_id, b.object_type FROM bundles b WHERE b.bundle_id=? AND (${gate.sql})`).get(up, ...gate.args.map(bind));
+          const type = b ? b.object_type : null;
+          if (typeof type === "string" && ["inquiry", "project"].includes(type)) found.push({ id: up, type, depth });
         }
       frontier = next;
     }
     found.sort((a, b) => (a.id < b.id ? -1 : 1));
-    return { state: "determined", ungrouped: found.length === 0, reasons: [], depth_bound: 6, ancestors: found, of: [...subjects] };
+    /** @type {Homes & {of: string[]}} the walk's answer, with the subjects it was asked about */
+    const homes = { state: "determined", ungrouped: found.length === 0, reasons: [], depth_bound: 6, ancestors: found, of: [...subjects] };
+    return homes;
   };
   /** @type {{homes: string[][], options: string[][]}} the subjects homesOf and optionsOf were asked about */
   const asked = { homes: [], options: [] };

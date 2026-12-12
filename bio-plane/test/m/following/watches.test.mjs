@@ -373,7 +373,8 @@ test("R27 with the real plan-work: a link's question is due on promises_met at t
   const o = option(p, { addressee: OFFICE, subjects: [p.S1], dates: [{ date: "2026-11-01", basis: "statute" }] });
   choose(p, [o]);
   const s = p.ap.optionStart({ plan: p.PL, option: o, kind: "other", why_first: "the reply is due before we can document it", ...by("bob") });
-  assert.equal(s.ok, true, JSON.stringify(s));
+  /* the option started: its action, which a refusal or a preview does not name */
+  if (!s || s.ok !== true || !("action" in s) || typeof s.action !== "string") assert.fail(JSON.stringify(s));
   const SHA = p.capture("We will repair the lights by May."), SHA2 = p.capture("And publish the schedule.");
   p.correspond(s.action, "received", "2026-10-03", { artifactSha: SHA });
   p.correspond(s.action, "received", "2026-10-04", { artifactSha: SHA2 });
@@ -399,7 +400,12 @@ test("R27 with the real plan-work: a link's question is due on promises_met at t
     view: () => ({ time_zone: { value: "America/Halifax" } }), now: () => Date.parse(p.clock.now) });
   const fl = f.followRegister({ address: REG(1), ...by("alice") });
   /* the matter the promises answer: the plan's outcome on S1 (its other matters hold no promise) */
-  const S1 = p.ap.planRead({ id: p.PL, viewer: V("alice") }).subjects.find((x) => x.subject.kind === "outcome" && x.subject.standard === p.S1.standard).key;
+  const read = p.ap.planRead({ id: p.PL, viewer: V("alice") });
+  if (read.ok === false) assert.fail(JSON.stringify(read));
+  const standard = "standard" in p.S1 ? p.S1.standard : undefined;
+  const matter = read.subjects.find((x) => x.subject.kind === "outcome" && x.subject.standard === standard);
+  if (!matter) assert.fail(JSON.stringify(read.subjects));
+  const S1 = matter.key;
   const l = f.watchLink({ plan: p.PL, matters: [S1], watch: { kind: "follow", id: followOf(fl) }, ...by("alice") });
   assert.equal(l.ok, true, JSON.stringify(l));
   const q = f.watchQuestions({ viewer: V("alice") }).questions;
@@ -694,8 +700,11 @@ test("R26 with the real plan-work and action-plans: where it stands lists the pl
   assert.equal(fl.ok, true, JSON.stringify(fl));
   const l = f.watchLink({ plan: p.PL, watch: { kind: "follow", id: fl.follow }, ...by("alice") });
   assert.equal(l.ok, true, JSON.stringify(l));
-  const ws = p.pw.whereItStands({ plan: p.PL, viewer: V("alice") }).watches;
+  const stands = p.pw.whereItStands({ plan: p.PL, viewer: V("alice") });
+  if (stands.ok === false) assert.fail(JSON.stringify(stands));
+  const ws = stands.watches;
   assert.equal(ws.state, "read");
+  if (!ws.watches) assert.fail(JSON.stringify(ws));
   assert.deepEqual(ws.watches.map((x) => [x.kind, x.ends, x.source.module]), [["follow", "2027-01-01", "following"]]);
   const c = p.ap.planClose({ id: p.PL, reason: "the matter is settled", ...by("bob") });
   assert.equal(c.ok, true, JSON.stringify(c));
