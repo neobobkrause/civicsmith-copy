@@ -41,7 +41,7 @@ const held = async (bytes, type = XT, name = "Budget") => {
   const up = await t.world.door({ url: `/api/?${new URLSearchParams({ op: "captureupload", statement: name, name, type })}`, init: { method: "POST", headers: { "content-type": type }, body: bytes } }, t.mai);
   const doc = up.json && up.json.result && up.json.result.document;
   if (!doc || !doc.capture) throw new Error(`captureupload was refused: ${JSON.stringify(up.json).slice(0, 300)}`);
-  const now = new Date(t.world.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const now = new Date(t.world.now() ?? Date.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
   const id = (await t.mai.read("allocid", { query: { prefix: "INFO", year: now.slice(0, 4) } })).id + "-" + name.toLowerCase();
   const cap = doc.capture.sha256;
   const parts = Array.isArray(doc.parts) && doc.parts.length ? doc.parts : null;
@@ -61,9 +61,12 @@ const held = async (bytes, type = XT, name = "Budget") => {
       : [{ sha256: cap, path: doc.file, encoding: doc.capture.encoding, bytes: doc.capture.bytes }] } });
   return { ...t, sha: cap };
 };
+/* the screen's own notes on each page `drawn` opened, counted before any safe view is asked */
+/** @type {WeakMap<object, number>} */
+const notesBefore = new WeakMap();
 const drawn = async (t, plane = {}) => {
   const p = await openWorld(`/app/open-file/${t.sha}`, { world: t.world, as: t.mai, plane });
-  p.notesBefore = main(p).querySelectorAll(".mk-note").length;   /* the screen's own notes, drawn before any safe view is asked */
+  notesBefore.set(p, main(p).querySelectorAll(".mk-note").length);
   await press(p, "safeview", { reason: "to read it" });
   return p;
 };
@@ -90,7 +93,7 @@ test("R5 R36 a whole sheet draws no cut, no sheet statement", async () => {
   for (const [p, last] of [[whole, "2"]]) {
     assert.match(html(p), new RegExp(`<td>A2<\\/td><td>${last}<\\/td>`));
     /* no sentence of the four is in the page: their keys are not even asked for when nothing is cut */
-    assert.equal(main(p).querySelectorAll(".mk-note").length, p.notesBefore, "the safe view adds no note of its own");
+    assert.equal(main(p).querySelectorAll(".mk-note").length, notesBefore.get(p), "the safe view adds no note of its own");
     for (const k of cutWords) assert.ok(!says(p, k, { from: 1, to: 2, total: 2, shown: 1, name: "FY22" }), k);
   }
 });

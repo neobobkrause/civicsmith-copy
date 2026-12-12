@@ -130,7 +130,7 @@ test("R44 the share and the look are refused in the owner's words: not a partici
     seen.add(r.slot().textContent);
   }
   /* the two the page's own reason field stops before the owner (it sends the reason as the reason/detail): the owner's refusal is a fault, the one scripted answer */
-  for (const [op, code, fields] of [["leadshare", "LEAD_SHARE_NO_REASON", { "ld-lsr": "r" }], ["leadlook", "LEAD_LOOK_NO_DETAIL", { "ld-lkd": "d" }]]) {
+  for (const { op, code, fields } of [{ op: "leadshare", code: "LEAD_SHARE_NO_REASON", fields: { "ld-lsr": "r" } }, { op: "leadlook", code: "LEAD_LOOK_NO_DETAIL", fields: { "ld-lkd": "d" } }]) {
     const t = await team();
     const p = await written(t, { [op]: refused(code, "builder detail") });
     await press(p, "leadread");

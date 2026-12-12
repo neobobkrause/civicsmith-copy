@@ -32,22 +32,21 @@ const checked = async (how) => {
     mock.timers.enable({ apis: ["Date"], now: Date.now() });
     try { mock.timers.tick(25 * 3600e3); await press(p, "monitor"); } finally { mock.timers.reset(); }
   }
-  p.watch = { t, answer: () => answer };
-  return p;
+  return { p, t };
 };
 const KEYS = { modified: "screen.capture.address.checked.modified", removed: "screen.capture.address.checked.removed", unchanged: "screen.capture.address.checked.unchanged" };
 
 test("R42 four answers (modified, removed, unchanged, could not be told) draw four different sentences, by key", async () => {
   const drawn = new Set();
   for (const status of ["modified", "removed", "unchanged"]) {
-    const p = await checked(status);
+    const { p } = await checked(status);
     assert.ok(says(p, KEYS[status], { title: TITLE }), status);
     for (const [other, key] of Object.entries(KEYS)) if (other !== status) assert.ok(!says(p, key, { title: TITLE }), `${status} is not drawn as ${other}`);
     drawn.add(word(KEYS[status], { title: TITLE }));
   }
-  const u = await checked("unknown");
+  const { p: u, t } = await checked("unknown");
   /* the note is the owner's: the same check asked again, by the member's own act, answers the same one */
-  const again = await u.watch.t.mai.act("monitor", { body: { bundleId: u.byOp("monitor")[0].body.bundleId } });
+  const again = await t.mai.act("monitor", { body: { bundleId: u.byOp("monitor")[0].body.bundleId } });
   assert.ok(again.note && again.status === null, "the owner could not tell, and says why");
   assert.ok(says(u, "screen.capture.address.checked.unknown", { title: TITLE, note: again.note }), "could not be told, with the owner's note");
   assert.equal(drawn.size, 3);

@@ -179,7 +179,7 @@ test("R57 (G7) an upload answered with its reading draws no 'reading follows' be
   const t = await team();
   const FILE = new File(["x"], "w40.pdf", { type: "application/pdf" });
   const { reading } = await readingOfAPage(t);
-  for (const [more, marks] of [[{ reading_pending: true, reading, text_units: [] }, 0], [{ reading_pending: true }, 1]]) {
+  for (const { more, marks } of [{ more: { reading_pending: true, reading, text_units: [] }, marks: 0 }, { more: { reading_pending: true }, marks: 1 }]) {
     const real = await uploaded(t, "w40.pdf");   /* a document of its own each: the record gives one home to the same bytes */
     const p = await open(t, "/app/capture/file", { captureupload: ok({ ...real, existed: false, ...more }) });
     fill(p, { "ci-file": FILE, ...FILLED });

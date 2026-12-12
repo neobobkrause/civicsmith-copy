@@ -10,8 +10,6 @@ import { createHash } from "node:crypto";
 import { openWorld, members, idle, html, text, main, btn, fill, press, ok, refused, rawKeys, word, hasWord, says, saysIn, dayOf } from "./page.mjs";
 import { SCREENS } from "../../../src/screens-intake/index.mjs";
 import { makeZip } from "../../make-zip.mjs";
-import { CLASS_REASONS } from "../../../src/ratification/index.mjs";
-import { rowOf } from "../../../src/ratification/checks.mjs";
 
 const sha = (v) => createHash("sha256").update(v).digest("hex");
 const DAY = 86_400_000;
@@ -59,6 +57,21 @@ async function promoteDoc(t, as, doc, { name = "notice", title = name, project =
     meta: { object_type: "information", title, current_state: "collected", created: now, last_updated: now, criticality }, files,
     register: [{ sha256: cap, path: doc.file, encoding: doc.capture.encoding, bytes: doc.capture.bytes }] } });
   return { sha: cap, bundle: made.bundleId || id };
+}
+/* A member's bare promote of an information bundle (R23): `bundle.md` alone, at `collected`, with no capture behind it: no `data/dataset.json`, no file under
+   `snapshots/`, no `content_hash`, nothing registered. It is held, and `verified`'s entry requirements (`ratification` R22) are not met. Answers its id. */
+async function promoteBare(t, as, { name = "note", title = name } = {}) {
+  const now = new Date(t.world.now() ?? Date.now()).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const id = (await as.read("allocid", { query: { prefix: "INFO", year: now.slice(0, 4) } })).id + "-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const front = ["---", "id: " + id, "object_type: information", "schema: information@2", "title: " + JSON.stringify(title), "current_state: collected", "prior_state: null",
+    "created: " + now, "last_updated: " + now, "produced_by:", "  mode: assisted", "  capability_tier: session", "references: []", "state_history: []", "annotations_open: 0",
+    "reeval_pending:", "  flag: false", "  since: null", "  source: null", "visuals: []", "criticality: supporting", "source_status: unchanged",
+    "source:", "  locator: \"upload\"", "  authority: member-entered", "  retrieved: " + now, "monitoring:", "  enabled: false", "  frequency: none",
+    "---", "", "## Summary", "", title, "", "## Provenance Notes", "", "## Session Log", "", "## Review Notes", ""].join("\n");
+  const made = await as.act("promote", { body: { bundleId: id, base: null, snapKey: now.replace(/[-:]/g, "") + "_" + sha(id).slice(0, 8),
+    meta: { object_type: "information", title, current_state: "collected", created: now, last_updated: now },
+    files: [{ path: "bundle.md", text: front, bytes: new TextEncoder().encode(front).length, sha256: sha(front) }] } });
+  return made.bundleId || id;
 }
 /* a document held: captured and promoted. `name` is the file's name (an upload's) and the id's tail; `title` the title the record stores. */
 const hold = async (t, as, o = {}) => promoteDoc(t, as, await capture(t, as, { bytes: `${o.name || "notice"}\n`, ...o }), o);
@@ -332,7 +345,7 @@ test("R13 the Set aside list: heldcaptures with state set_aside, each row naming
   const kept = await asideOf(t.mai, [budget.bundle, memo.bundle]);
   const open2 = () => open(t, "/app/held", t.mai);
   const p = await open2();
-  assert.equal(p.byOp("heldcaptures").find((r) => r.query.state === "set_aside").query.state, "set_aside");
+  assert.equal(p.byOp("heldcaptures").find((r) => r.query.state === "set_aside")?.query.state, "set_aside");
   const x = text(p);
   for (const id of [budget.bundle, memo.bundle]) {
     const a = kept[id].set_aside;
@@ -400,29 +413,21 @@ test("R4 heldcaptures (\"See held captures\") asks the list again", async () => 
 });
 
 test("R23 a held row's refusal is drawn by its words, never the catalogue's text; a crucial capture is still refused, in words", async () => {
-  /* the owner's own refusals: a document declaring itself crucial (CRUCIAL_IN_BATCH), a member's own words with none of what a document needs (ENTRY_REQUIREMENTS), and a
-     document a contradiction touches (CONTESTED_IN_BATCH, made by an administrator's run) */
+  /* the owner's own refusals: a document declaring itself crucial (CRUCIAL_IN_BATCH), a member's bare promote of an information bundle, with none of what `verified`'s
+     entry names (ENTRY_REQUIREMENTS), and a document a contradiction touches (CONTESTED_IN_BATCH, made by an administrator's run) */
   const t = await desk({ mai: CAN }, { ai: true });
   t.ada = await t.world.signIn("ada", { admin: true });
   const crucial = await hold(t, t.mai, { name: "Lease amendment", criticality: "crucial" });
-  const incomplete = (await t.mai.act("testify", { body: { words: "I saw the pothole.", observedAt: "2026-09-24T09:10:00Z" } })).bundle_id;
+  const incomplete = await promoteBare(t, t.mai, { name: "pothole", title: "A note of the pothole" });
   const contested = (await t.world.recipes.contradiction(t.ada)).documents[0];
   const rows = await rowsOf(t.ada, [crucial.bundle, incomplete, contested]);
-  assert.deepEqual([rows[crucial.bundle].class, rows[contested].class], ["CRUCIAL_IN_BATCH", "CONTESTED_IN_BATCH"]);
-  /* no real act now files a document `release` refuses ENTRY_REQUIREMENTS (provenance R81 files every bundle, a testimony among them, as one release
-     accepts; whether that was meant is placed against capture), so the testimony's row is handed to the screen as the owners state that answer:
-     ineligible, its class, and ratification's own reason for it; and its release refused as ratification refuses it, naming what it lacks */
-  const ENTRY = { eligible: false, class: "ENTRY_REQUIREMENTS", reason: CLASS_REASONS.ENTRY_REQUIREMENTS };
-  const shaped = (as) => async (r) => {
-    const a = await as.read("heldcaptures", { query: r.query });
-    return ok({ ...a, held: a.held.map((x) => (x.bundle_id === incomplete ? { ...x, ...ENTRY } : x)) });
-  };
-  const LACKING = { ok: false, reason: "ENTRY_REQUIREMENTS", ...rowOf("ENTRY_REQUIREMENTS"), offenders: [{ id: incomplete, missing: ["data/dataset.json"] }],
-    detail: CLASS_REASONS.ENTRY_REQUIREMENTS };
+  /* the owners' own answers, each from a real act: the bare promote is held, ineligible, for the entry's requirements */
+  assert.deepEqual([rows[crucial.bundle].class, rows[incomplete].class, rows[contested].class], ["CRUCIAL_IN_BATCH", "ENTRY_REQUIREMENTS", "CONTESTED_IN_BATCH"]);
+  assert.equal(rows[incomplete].eligible, false);
   const CAT = rows[crucial.bundle].reason;
   assert.ok(CAT && CAT !== word("screen.held.ineligible.crucial"), "the owner's catalogue sentence is its own");
   /* a class the page does not know and a refusal naming no class are not made by the owner: the two scripted rows of this test are removed (fix round 10, K5245) */
-  const p = await everyone(await open(t, "/app/held", t.ada, { plane: { heldcaptures: shaped(t.ada) } }));
+  const p = await everyone(await open(t, "/app/held", t.ada));
   const row = (id) => main(p).querySelector(`#pick-held-${id}`).parentNode.parentNode;
   assert.ok(!text(p).includes(CAT), "no row draws the catalogue's text");
   assert.ok(saysIn(row(crucial.bundle), "screen.held.ineligible.crucial"));
@@ -443,13 +448,15 @@ test("R23 a held row's refusal is drawn by its words, never the catalogue's text
   assert.ok(saysIn(r.slot(), "refusal.CRUCIAL_IN_BATCH", { count: refused1.offenders.length }), r.slot().textContent);
   assert.ok(!r.slot().textContent.includes("{count}"));
   assert.ok(!r.slot().textContent.includes(CAT));
-  /* ENTRY_REQUIREMENTS names each offender with what it lacks */
-  const e = await everyone(await open(t, "/app/held", t.mai, { plane: { heldcaptures: shaped(t.mai), release: ok(LACKING) } }));
+  /* ENTRY_REQUIREMENTS, the owner's refusal of the bare promote's release, names each offender with what it lacks */
+  const e = await everyone(await open(t, "/app/held", t.mai));
   await pick(e, incomplete);
   fill(e, { "ch-ack": "a", "ch-mitigation": "b" });
   const s = await press(e, "release");
-  const lacking = LACKING;
-  assert.equal(lacking.reason, "ENTRY_REQUIREMENTS");
+  const lacking = (await t.world.door({ url: `/api/?op=release&handle=${encodeURIComponent(e.byOp("release")[0].query.handle)}&acknowledgment=a&mitigation=b`, init: { method: "POST", headers: { "content-type": "application/json" }, body: "{}" } }, t.mai)).json.result;
+  assert.equal(lacking.reason, "ENTRY_REQUIREMENTS", "the owner refuses it");
+  assert.deepEqual(lacking.offenders.map((o) => o.id), [incomplete]);
+  assert.ok(lacking.offenders[0].missing.length > 0, "the owner names what it lacks");
   const named = lacking.offenders.map((o) => `${o.id} (${o.missing.join(", ")})`).join("; ");
   assert.ok(saysIn(s.slot(), "refusal.ENTRY_REQUIREMENTS", { offenders: named }), s.slot().textContent);
   /* control: any other code is the shell's (R13): the answer's own words. The owner refuses a release with no other code from this page: the one scripted answer */

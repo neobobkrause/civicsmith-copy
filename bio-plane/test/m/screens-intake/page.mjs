@@ -76,7 +76,7 @@ export async function idle(p, rounds = 400) {
   }
 }
 
-export async function open(path, { plane = {}, me = MEMBER, reachable = false, screens = SCREENS } = {}) {
+export async function open(path, { plane = {}, me = MEMBER, reachable = false, screens = SHELL_SCREENS } = {}) {
   standInOps();
   const p = await boot({ screens, path, plane: { whoami: ok(me), ...(reachable ? REACH : {}), ...Object.fromEntries(Object.entries(plane).map(([op, a]) => [op, counted(a)])) } });
   await p.settle();
@@ -87,7 +87,17 @@ export async function open(path, { plane = {}, me = MEMBER, reachable = false, s
    member `world.signIn(...)` made; the page's door is the world's, so every op the test's own `plane` table does not name is answered by the
    real modules from what real acts made. `plane` keeps only faults (a refusal, a silence, a delay) a real act cannot make. A test
    makes its state by `as.act(op, {query, body})` or a recipe, and reads values from those answers, never from a literal. */
-export async function openWorld(path, { world, as, plane = {}, screens = SCREENS, ...rest } = {}) {
+/**
+ * What `openWorld` takes beside the path: the world and the member, the faults and the screens.
+ * `world` and `as` are left unstated: store-request's `storeWorld` and its `signIn` state no kind of what they hand back.
+ * @typedef {Object} WorldPage
+ * @property [world] `storeWorld()`'s world
+ * @property [as] a member `world.signIn(...)` made
+ * @property {{[op: string]: unknown}} [plane] the faults a real act cannot make, by op
+ * @property [screens] the screens booted (this module's `SCREENS`, held unstated as `SHELL_SCREENS` is)
+ */
+/** @param {string} path @param {WorldPage} [options] */
+export async function openWorld(path, { world, as, plane = {}, screens = SHELL_SCREENS } = {}) {
   /* the page's clock starts at the world's (interface-shell boot's `now`, store-request bootOf's `now`), so the sessions the world dates are current on the page */
   const booted = world.boot(as);
   const worlds = booted.door, session = booted.session, now = booted.now;
@@ -96,7 +106,7 @@ export async function openWorld(path, { world, as, plane = {}, screens = SCREENS
   const door = (req) => (req && typeof req === "object" && !(req instanceof Request)
     ? worlds({ ...req, ...(req.headers ? { headers: dropAuth(req.headers) } : {}), ...(req.init ? { init: { ...req.init, ...(req.init.headers ? { headers: dropAuth(req.init.headers) } : {}) } } : {}) })
     : worlds(req));
-  const p = await boot({ screens, path, door, session, now, plane: Object.fromEntries(Object.entries(plane).map(([op, a]) => [op, counted(a)])), ...rest });
+  const p = await boot({ screens, path, door, session, now, plane: Object.fromEntries(Object.entries(plane).map(([op, a]) => [op, counted(a)])) });
   await p.settle();
   await idle(p);
   return p;
