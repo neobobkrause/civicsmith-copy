@@ -9,6 +9,7 @@
    ran and the one running when it last wrote, marked `restarted`. A running stage's time in such an answer is as of that write
    (the clock `acquisition` times with does not span a restart), so it names the stage, which is what a stalled call needs. */
 import { stageTimes } from "../acquisition/index.mjs";
+import { storageSqlOf } from "../record-core/index.mjs";
 /** @import { StageTimes } from "../acquisition/index.mjs" */
 /** @import { SqlHandle } from "../record-core/index.mjs" */
 
@@ -61,7 +62,9 @@ export function acquireTimingsOf(host, { now = () => Date.now() } = {}) {
   if (h) return h;
   /** @type {Map<string, HeldEntry>} */
   const held = new Map(/** @type {Array<[string, HeldEntry]>} */ ([]));
-  const sql = host && host.storage && host.storage.sql && typeof host.storage.sql.exec === "function" ? host.storage.sql : null;
+  /* the storage's SQL as record-core reads it (its `storageSqlOf`): for a host that holds none, a handle whose every statement fails, so the
+     record stays in memory only */
+  const sql = host && host.storage ? storageSqlOf(host.storage) : null;
   let ready = false;
   /* storage is a record kept beside the memory, never a reason for an acquire to fail */
   /** @template T @param {(q: SqlHandle) => T} work @returns {T | undefined} */
