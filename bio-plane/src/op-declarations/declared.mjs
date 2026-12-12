@@ -5,23 +5,7 @@
    duplicates, the agreement with the hand rows) and answers the pieces `build()` merges; it reads no table of its own,
    no request, store, clock or environment (R7). `weight` and `description` are `op-grades`' and are not read here. */
 
-/**
- * @typedef {Object} DeclaredFields  the body fields an owner's op accepts, and those it requires (R80)
- * @property {readonly string[]} accepts
- * @property {readonly (string | readonly string[])[]} requires  a name, or a list of names of which one is required
- */
-/**
- * @typedef {Object} DeclaredRow  an owner's row for one op, as it declares it in `DECLARED_OPS` (R80); `weight` and
- *   `description` are `op-grades`' and are not read here
- * @property {readonly string[] | null} classes  `null` marks a public op
- * @property {readonly string[]} [machineClasses]
- * @property {boolean} mutating
- * @property {readonly string[]} [stamps]
- * @property {string | null} [needs]
- * @property {DeclaredFields} [fields]
- */
-/** @typedef {{readonly [op: string]: DeclaredRow}} DeclaredRows  one owner's `DECLARED_OPS`: an op's name to its row */
-/** @typedef {{readonly [owner: string]: DeclaredRows} | Array<[string, DeclaredRows]>} DeclaredOwners  an owner to its rows, or a list of pairs */
+/** @import { DeclaredFields, DeclaredRow, DeclaredRows, DeclaredOwners } from "./index.mjs" */
 /**
  * @typedef {Object} DeclaredRecord  one owner's row for one op, checked and copied: the frozen record the registry keeps (R80)
  * @property {string} owner

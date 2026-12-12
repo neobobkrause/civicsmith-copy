@@ -399,6 +399,19 @@ test("R4 (ai-accounts R18, R19): `subscriptionDisconnect` reaches the store's `s
   assert.deepEqual(aw.sent, [], "control: refused, nothing sent");
 });
 
+test("R1, R4: `member` is the door's stamp as it is given: a caller with none (null or undefined, which admission lets reach no step) throws nothing; its `subscriptionDisconnect` answers the store's answer and signs no one out, and its step is sent with no member the caller named", async () => {
+  for (const none of [null, undefined]) {
+    const store = storeOf({ subscriptiondisconnect: asSent(await accountDisconnect()) });
+    const aw = agentWorker();
+    const out = await subscriptionDisconnect({ env: { AGENT_WORKER: aw }, member: none, store: store.ask });
+    assert.deepEqual([out.answered, out.result], [true, { ok: true, disconnected: true }]);
+    assert.deepEqual(aw.sent, [], "no member, no one signed out");
+    const signed = await subscriptionSignin({ env: { AGENT_WORKER: aw }, member: none, asked: { step: "signout", member: ANN }, store: store.ask, log: () => {} });
+    assert.equal(signed.status, 200);
+    assert.deepEqual(aw.sent.map((s) => s.body), [none === null ? { member: null, step: "signout" } : { step: "signout" }], "never the caller's member");
+  }
+});
+
 test("R4 (ai-accounts R19): an ask or draft answered SIGNIN_TOKEN_REFUSED, at the top level or in `result`, calls `subscriptionTokenRefused` for that member (the store's `signintokenrefused`); any other answer calls nothing", async () => {
   for (const answer of [{ ok: false, reason: "SIGNIN_TOKEN_REFUSED" }, { ok: false, code: "SIGNIN_TOKEN_REFUSED" },
                         { ok: true, result: { ok: false, reason: "SIGNIN_TOKEN_REFUSED" } }]) {
