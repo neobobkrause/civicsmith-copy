@@ -20,7 +20,7 @@ import { projectRosterOf } from "../../../src/project-roster/index.mjs";
 import { FilingTemplates, filingTemplatesOf } from "../../../src/filing-templates/index.mjs";
 import { caseInputsOf } from "../../../src/case-inputs/index.mjs";
 import { get as profileOf, combine } from "../../../../jurisdictions/index.mjs";
-/** @import { FixtureRow, FixtureStorage, FixtureValue } from "../publication/fixture.mjs" */
+/** @import { FixtureRow, FixtureStorage, FixtureValue, FixtureCursor } from "../publication/fixture.mjs" */
 /** @import { RecordCore } from "../../../src/record-core/index.mjs" */
 /** @import { Membership } from "../../../src/membership/index.mjs" */
 /** @import { PromoteAnswer } from "../../../src/promotion/index.mjs" */
@@ -140,14 +140,28 @@ function workerdShaped(st) {
     const bound = /\b(?:GLOB|LIKE)\s+\?|\b(?:glob|like)\s*\(/i.test(q) ? args.filter((a) => typeof a === "string") : [];
     if ([...literal, ...bound].some((p) => Buffer.byteLength(p) > WORKERD_PATTERN_CAP))
       throw new Error("LIKE or GLOB pattern too complex");
-    const rows = exec(q, ...args);
+    /* publication's storage answers its rows as an array or as a cursor (its `FixtureSql`): read either as the rows */
+    const answered = exec(q, ...args);
+    const rows = Array.isArray(answered) ? answered : answered.toArray();
     let i = 0;
-    return {
-      [Symbol.iterator]() { return this; },
-      next: () => (i < rows.length ? { value: rows[i++], done: false } : { value: undefined, done: true }),
+    /** @type {FixtureCursor} */
+    const cursor = {
+      [Symbol.iterator]() { return cursor; },
+      next: () => {
+        const value = rows[i];
+        if (value === undefined) return { value: undefined, done: true };
+        i++;
+        return { value, done: false };
+      },
       toArray: () => { const r = rows.slice(i); i = rows.length; return r; },
-      one: () => { if (rows.length - i !== 1) throw new Error("Expected exactly one result from SQL query"); return rows[i++]; },
+      one: () => {
+        const only = rows[i];
+        if (rows.length - i !== 1 || only === undefined) throw new Error("Expected exactly one result from SQL query");
+        i++;
+        return only;
+      },
     };
+    return cursor;
   };
 }
 
@@ -270,9 +284,10 @@ export function world({ profiles = undefined, group = "test-group", signing = fa
    *  ledger's), concerning `concerns`; with `value` null, attested by the capture alone and so placed nowhere.
    *  @param {EventArgs} [args] @returns {string} the event's id */
   const makeEvent = ({ kind = "meeting", value = null, concerns = [], capture = sha(`the text of ${EVID}`), by = V("olive") } = {}) => {
-    const att = value === null ? { captureSha: capture, extent: { kind: "document" } }
-      : { datedFactId: events.recordDatedFact({ captureSha: capture, extent: { kind: "document" }, kind: "meeting", value,
-                                                method: "read by a member", by }).dated_fact.dated_fact_id };
+    const fact = value === null ? null
+      : events.recordDatedFact({ captureSha: capture, extent: { kind: "document" }, kind: "meeting", value, method: "read by a member", by });
+    if (fact && !fact.ok) throw new Error(`fixture dated fact refused: ${JSON.stringify(fact).slice(0, 300)}`);
+    const att = fact ? { datedFactId: fact.dated_fact.dated_fact_id } : { captureSha: capture, extent: { kind: "document" } };
     const r = events.createEvent({ kind, attestations: [att], concerns, by });
     if (!r.ok) throw new Error(`fixture event refused: ${JSON.stringify(r).slice(0, 300)}`);
     return r.event_id;

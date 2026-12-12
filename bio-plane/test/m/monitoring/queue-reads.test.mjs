@@ -47,7 +47,8 @@ test("R47 archiveEligible(now): of at most 50 addresses at the floor, oldest fai
     "oldest failing run first; the young run and the single failure are not eligible");
   for (const e of r.eligible) {
     assert.deepEqual(Object.keys(e), ["address", "first_failure_since", "reachability"]);
-    assert.deepEqual(e.reachability, w.capture.sourceReachability({ addressNorm: e.address, now: iso(NOW_MS) }),
+    assert.equal(typeof e.address, "string", "the address as capture keys it, a text");
+    assert.deepEqual(e.reachability, w.capture.sourceReachability({ addressNorm: String(e.address), now: iso(NOW_MS) }),
       "capture's own answer, carried whole");
   }
   const oldest = r.eligible[0];
