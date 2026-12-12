@@ -3,7 +3,7 @@
    `queueOf`'s clock option, over the queue's test world. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, NOW, iso, byId, untimed, listOf } from "./world.mjs";
+import { world, NOW, iso, byId, untimed, listOf, alarmStorage } from "./world.mjs";
 import { queueOf, queueOps } from "../../../src/queue/index.mjs";
 /** @import { Queue } from "../../../src/queue/index.mjs" */
 
@@ -76,7 +76,7 @@ test("R53: queueOf's now is adopted from the first caller that supplies one; the
   w.bundle("INF-1"); w.task("TASK-2026-0001-a", "INF-1", { created: iso(NOW - 3600000) });
   assert.equal(byId(w.feed())["TASK-2026-0001-a"].age.ms, 3600000, "the refused clock changed nothing");
   /* A storage whose first caller supplied no clock: the first later caller's is adopted, the same one accepted again. */
-  const host = { storage: { sql: w.sql, transactionSync: inline } };
+  const host = { storage: { sql: w.sql, transactionSync: inline, ...alarmStorage() } };
   const deps = { record: w.record, membership: w.membership, tasks: w.tasks, start: false, ...w.fakes };
   const q = queueOf(host, deps);
   assert.equal(q.clock, null);
@@ -93,7 +93,7 @@ test("R53: queueOf's now is adopted from the first caller that supplies one; the
 test("R53: a clock that throws or answers no finite instant reads the wall clock, never the epoch", () => {
   for (const bad of [() => { throw new Error("clock at fault"); }, () => NaN]) {
     const w = world();
-    const host = { storage: { sql: w.sql, transactionSync: inline } };
+    const host = { storage: { sql: w.sql, transactionSync: inline, ...alarmStorage() } };
     const q = queueOf(host, { record: w.record, membership: w.membership, tasks: w.tasks, start: false, ...w.fakes, now: bad });
     w.bundle("INF-1"); w.task("TASK-2026-0001-a", "INF-1", { created: iso(NOW - 3600000) });
     const before = Date.now();

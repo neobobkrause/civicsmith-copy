@@ -30,6 +30,17 @@ export const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 /** A value bound as node:sqlite takes it: undefined as null, a boolean as 1 or 0. @param {unknown} v @returns {unknown} */
 const bind = (v) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
+/** The members of a Durable Object's storage that the scheduler alone uses (its one alarm and the values it keeps), as a
+ *  storage with none set and nothing kept answers them: `queueOf`'s host carries them (scheduler's `SchedulerOwnHost`), and a
+ *  world whose scheduler is a fake, or is not started, never calls one. */
+export const alarmStorage = () => ({
+  /** @param {string} _key @returns {Promise<unknown>} */ get: async (_key) => undefined,
+  /** @param {string} _key @param {unknown} _value @returns {Promise<unknown>} */ put: async (_key, _value) => undefined,
+  /** @returns {Promise<number | null>} */ getAlarm: async () => null,
+  /** @param {number} _at @returns {Promise<unknown>} */ setAlarm: async (_at) => undefined,
+  /** @returns {Promise<unknown>} */ deleteAlarm: async () => undefined,
+});
+
 /** A workerd-shaped cursor over rows: iterable once, `toArray()`, `one()`. Its rows are left unstated: record-core's `Row`
  *  holds a `Uint8Array` that provenance's, which `queueOf`'s host also takes, leaves out (placed against provenance). */
 function cursor(rows) {
@@ -58,7 +69,7 @@ export function world(fakes = {}, { bare = false, notices = null } = {}) {
     if (st.columns().length) return cursor(st.all(...a.map(bind)).map((r) => ({ ...r })));
     st.run(...a.map(bind)); return cursor([]);
   } };
-  const storage = { sql,
+  const storage = { sql, ...alarmStorage(),
     /** @template T @param {() => T} fn @returns {T} */
     transactionSync(fn) { const n = `sp${sp++}`; db.exec(`SAVEPOINT ${n}`);
     try { const r = fn(); db.exec(`RELEASE ${n}`); return r; } catch (e) { db.exec(`ROLLBACK TO ${n}`); db.exec(`RELEASE ${n}`); throw e; } } };
