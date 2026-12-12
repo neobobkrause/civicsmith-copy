@@ -20,7 +20,7 @@ import { PLAN_OPS as OPS } from "../src/ops.mjs";
 import { member } from "../src/kinds.mjs";
 import worker from "./shell.mjs";
 /** @import { Json, JsonList, JsonObject, JudgementResult } from '../../agent-harness/src/harness.mjs' */
-/** @import { Ended, TraceStep } from '../src/kinds.mjs' */
+/** @import { Ended, TraceStep } from '../src/index.mjs' */
 /** @import { PlaneInit } from './shell.mjs' */
 
 /**
