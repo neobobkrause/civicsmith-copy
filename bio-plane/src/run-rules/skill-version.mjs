@@ -5,20 +5,8 @@
 import { AI_RUN_OWN_CHECKS } from "./checks.mjs";
 import { localize } from "../setup-words/index.mjs";
 
-/** C-22.7's refusal, the one this module mints.
- *  @typedef {Object} SkillVersionRefusal
- *  @property {false} ok
- *  @property {"AI_RUN_SKILL_VERSION_UNNAMED"} code
- *  @property {string} check
- *  @property {string} translation
- *  @property {string} detail
- */
-/** The pack, edition and digest a recorded version names.
- *  @typedef {Object} SkillVersion
- *  @property {string} pack
- *  @property {string} edition
- *  @property {string | null} digest absent after the edition is null
- */
+/** @import { SkillVersionRefusal, SkillVersion } from "./checks.mjs" */
+/* The two kinds this file hands back are stated in `./checks.mjs`, an interface file, where `skills` and `ai-runs` read them. */
 
 /** @param {string} detail @returns {SkillVersionRefusal} */
 function refusal(detail) {

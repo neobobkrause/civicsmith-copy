@@ -4,12 +4,13 @@
  * `where` of each row the pure rules mint now names this module's site (`rules.mjs`, `skill-version.mjs`), each such
  * change stamped by 1.49.0 (PROMOTION #20, T19 layer 2). `ai-runs`' own job deleted its copy after this module merged.
  * observation-log's C-22 rows (C-22.1–.4, .6, .9, .10, .17) are that module's; `./rules.mjs` answers `AI_RUN_CHECKS` as
- * those rows and this table's, one map. C-33's and C-66's other rows stay with their own families' owners (C-66.5
+ * those rows and this table's, one map, built here (`AI_RUN_CHECKS`, below). C-33's and C-66's other rows stay with their own families' owners (C-66.5
  * `inquiry`'s, C-66.6 `control-plane`'s). Tested in `test/m/run-rules/`.
  * DEC-149 (T34-86; K1784): a translation a member reads names the group's Civicsmith as "your group's Civicsmith", never
  * "this instance", "the copy" or "the plane" (C-33.29, C-109.1; C-109.9 until its retirement, R20). */
 
 import { word, localize } from "../setup-words/index.mjs";
+import { AI_RUN_CHECKS as OBSERVATION_LOG_AI_RUN_CHECKS } from "../observation-log/checks.mjs";
 
 /* R31 (T46; DEC-194; N913): the words of `words.json` (`docs/development/ux-substrate/screens/words.json`) this module's
  * rows answer, each read by key through `setup-words`' `word(key)` (plan rule 6; K3632) as `membership`'s `HANDLE_WORDS` and
@@ -690,3 +691,24 @@ export const RETIRED_CHECKS = Object.freeze({
 /** Every row this module holds, by code. */
 export const AI_RUNS_CHECKS = Object.freeze({ ...AI_RUN_OWN_CHECKS, ...AI_RUN_ACT_SHAPE_CHECKS, ...AI_RUNS_CONTEXT_CHECKS,
   ...SURFACE_RUN_CHECKS, ...AI_RUN_OPEN_CHECKS, ...AI_RUN_PLAN_CHECKS, ...AI_USE_CHECKS });
+
+/* R11: one map — observation-log's C-22 rows (C-22.1–.4, .6, .9, .10, .17, read from that module since its T18 job holds
+   them, no longer from the catalogue) and every row of this module's own table above, the run's C-22 rows and the rows of
+   ai-runs' acts. Built in this interface file so its rows' kind is stated where its readers read it (`skills`,
+   `ai-runs`); `./rules.mjs` reads it here, and `translationOf` reads a received code's translation from it. Frozen. */
+export const AI_RUN_CHECKS = Object.freeze({ ...OBSERVATION_LOG_AI_RUN_CHECKS, ...AI_RUNS_CHECKS });
+
+/** C-22.7's refusal, the one `checkSkillVersion` mints (`./skill-version.mjs`, R8).
+ *  @typedef {Object} SkillVersionRefusal
+ *  @property {false} ok
+ *  @property {"AI_RUN_SKILL_VERSION_UNNAMED"} code
+ *  @property {string} check
+ *  @property {string} translation
+ *  @property {string} detail
+ */
+/** The pack, edition and digest a recorded version names (`parseSkillVersion`, R8).
+ *  @typedef {Object} SkillVersion
+ *  @property {string} pack
+ *  @property {string} edition
+ *  @property {string | null} digest absent after the edition is null
+ */

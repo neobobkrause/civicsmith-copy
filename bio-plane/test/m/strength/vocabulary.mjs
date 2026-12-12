@@ -11,9 +11,9 @@
         `conjunct`, `branch`, `independently sufficient`); each is checked to occur in that entry.
    The connectives are matched as vocabulary, never as the English word: "and" in a sentence, or a capitalised "AND"
    between two clauses, is correct prose (UI-53's measured over-strictness). */
-import { readFileSync } from "node:fs";
+import { readDecisionsText } from "../../../src/setup-words/build.mjs";
 
-const decisions = readFileSync(new URL("../../../../docs/development/DECISIONS.md", import.meta.url), "utf8");
+const decisions = readDecisionsText();
 const a = decisions.indexOf("### DEC-32 · answered");
 const b = decisions.indexOf("### DEC-33 · answered");
 /** @type {string} DEC-32's entry, or "" when either anchor moved (the suite's floor then fails rather than reading clean). */
