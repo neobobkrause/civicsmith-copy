@@ -1636,8 +1636,11 @@ export class Money {
     const unwired = ev ? null : localize("money.index.events_is_not_wired_here", "events is not wired here, so the award and its change orders are not read");
     const committedSide = !ev ? null : (() => {
       const got = ev.eventsFor({ entity: contract, kinds: ["award"], limit: LIST_LIMIT_MAX, viewer: v });
-      /* events' refusal names no events: there are none to read. */
-      const awards = got && "events" in got ? [...got.events, ...got.placed_nowhere].map((e) => e.event_id) : [];
+      /* events' refusal names no events: there are none to read. An event's id is text (events R2). */
+      /** @type {string[]} */
+      const awards = got && "events" in got
+        ? [...got.events, ...got.placed_nowhere].flatMap((e) => (typeof e.event_id === "string" ? [e.event_id] : []))
+        : [];
       /** @type {SideEntry[]} */
       const rows = [];
       /** @type {Set<string>} */
