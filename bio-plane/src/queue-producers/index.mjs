@@ -110,10 +110,11 @@ import { say, holds, joined, fillWord, reasonWord, dayText, localDayOf, instantT
  *  @typedef {{exec: (query: string, ...bindings: unknown[]) => Iterable<Row, unknown, undefined>}} QueueProducersSql */
 /** The storage this module reads through its SQL handle. @typedef {{readonly sql: QueueProducersSql}} QueueProducersStorage */
 /** The Durable Object state this module is made over, which each provider it reaches is made over too: the host every one of
- *  their factories accepts.
+ *  their factories accepts, but monitoring's (`MonitoringHost`), left out: it is a kind the checker cannot represent (too many
+ *  arms) where a host is handed to a provider, so the one hand-on to `monitoringOf` is left unstated. It waits on monitoring.
  *  @typedef {RecordContext & StoreContext & {readonly storage: ProvenanceStorage & QueueProducersStorage} & CaptureRequestsHost
  *  & BasisVersionsHost & ProgressionsHost & RunsHost & BiasHost & ContradictionHost & PublicationHost & CaseTensionsHost
- *  & ScheduleHost & CorpusExportHost & ReevaluationHost & IntentHost & MonitoringHost & DocketHost & CaseImportHost
+ *  & ScheduleHost & CorpusExportHost & ReevaluationHost & IntentHost & DocketHost & CaseImportHost
  *  & {readonly storage: {transactionSync: <T>(fn: () => T) => T}, readonly env?: {readonly BIO_NOW_MS?: string | number} | null}}
  *  QueueProducersHost */
 
@@ -256,7 +257,9 @@ const codeOf = (r) => {
    so they cannot stand as this module's `QueueItem`. It waits on action-producers. (2) machinery-producers' `MachineryItem` states
    its home set's `reasons` and `ancestors` as lists never written, where action-producers' `Homes`, which the same walk is handed
    to, and this module's `HomeSet` state lists that may be; one `HomeSet` cannot be both, so its items cannot stand as this
-   module's `QueueItem`. It waits on machinery-producers and action-producers stating a home set alike. */
+   module's `QueueItem`. It waits on machinery-producers and action-producers stating a home set alike. (3) The host handed to
+   `monitoringOf`: `MonitoringHost` is a kind the checker cannot represent (too many arms), so `QueueProducersHost` states the
+   other providers' hosts alone. It waits on monitoring. */
 /** @param v */
 const unstated = (v) => v;
 /* The walk queue passes in answers this shape; with none passed, an item is ungrouped rather than given a home. */
@@ -292,7 +295,7 @@ export class QueueProducers {
   get #publication() { const d = this.#deps; if (d.publication === undefined) d.publication = publicationOf(this.#host); return d.publication; }
   get #reevaluation() { const d = this.#deps; if (d.reevaluation === undefined) d.reevaluation = reevaluationOf(this.#host); return d.reevaluation; }
   get #intent() { const d = this.#deps; if (d.intent === undefined) d.intent = intentOf(this.#host); return d.intent; }
-  get #monitoring() { const d = this.#deps; if (d.monitoring === undefined) d.monitoring = monitoringOf(this.#host); return d.monitoring; }
+  get #monitoring() { const d = this.#deps; if (d.monitoring === undefined) d.monitoring = monitoringOf(unstated(this.#host)); return d.monitoring; }
   /* N483 (K1122): the export log is corpus-export's (its R2), read from the host's one instance. */
   get #corpusExport() { const d = this.#deps; if (d.corpusExport === undefined) d.corpusExport = corpusExportOf(this.#host); return d.corpusExport; }
   /* K1850: the CONDITIONs about our own machinery are machinery-producers' (its R1–R5, was this module's R3, R22, R26, R27),
