@@ -94,7 +94,8 @@ export { MONITORING_SCHEMA, MONITORING_TABLES, monitoringOwns } from "./schema.m
 /** @import { ObservationLog, Storage as ObservationStorage } from "../observation-log/index.mjs" */
 /** @import { Intent, IntentHost } from "../intent/index.mjs" */
 /** @import { ActionClocks, ActionClocksHost, PendingItem } from "../action-clocks/index.mjs" */
-/** @import { Escalation } from "../escalation/index.mjs" */
+/** @import { Escalation, EscalationHost } from "../escalation/index.mjs" */
+/** @import { EscalationRefusal } from "../escalation/checks.mjs" */
 /** @import { Publication, PublicationHost } from "../publication/index.mjs" */
 /** @import { CaseImport, CaseImportHost } from "../case-import/index.mjs" */
 /** @import { Investigation, InvestigationHost } from "../investigation/index.mjs" */
@@ -126,7 +127,7 @@ const thrownText = (e) => String(isFields(e) && e.message || e);
 /** The storage this module's tables live in. @typedef {{readonly sql: MonitoringSql, readonly storage?: undefined}} MonitoringStorage */
 /** The Durable Object state this module is made over, which each module it reaches is made over too: the host every one
  *  of their factories accepts. @typedef {RecordContext & StoreContext & GovernorContext & {readonly storage: ProvenanceStorage & ObservationStorage}
- *  & IntentHost & ActionClocksHost & PublicationHost & CaseImportHost & InvestigationHost} MonitoringHost */
+ *  & IntentHost & ActionClocksHost & EscalationHost & PublicationHost & CaseImportHost & InvestigationHost} MonitoringHost */
 /** The instance's bindings, each by its name (`MONITOR_TICK_MS`, `INSTANCE_NAME`, `VERSION`); a test may set one.
  *  @typedef {{[binding: string]: unknown}} MonitoringEnv */
 /** The network: the global `fetch` unless one is given, asked as host-governor's `governedFetch` asks it.
@@ -1134,9 +1135,10 @@ const clampLimit = (v, dflt, max) => { const n = Math.floor(Number(v)); return N
  *  escalations: EscalationsDueAnswer | null}} DeadlineRecheckAnswer */
 /** R35: the latest asking of escalation: when, the action (or actions) that prompted it, and escalation's answer.
  *  @typedef {{at: string, action: string, answer: EscalationsDueAnswer}} EscalationsAsked */
-/** R35: escalation R16's open edges whose trigger is met, each as escalation answers it, or why none were read.
+/** R35: escalation R16's open edges whose trigger is met, each as escalation answers it, escalation's own refusal as it
+ *  gives it, or why none were read.
  *  @typedef {{ok: boolean, as_of: string, readonly items: readonly Fields[], truncated: boolean, limit: number}
- *  | {ok: false, reason: "ESCALATION_ABSENT"} | {ok: false, reason: "ESCALATION_UNREAD", detail: string}} EscalationsDueAnswer */
+ *  | EscalationRefusal | {ok: false, reason: "ESCALATION_ABSENT"} | {ok: false, reason: "ESCALATION_UNREAD", detail: string}} EscalationsDueAnswer */
 
 export class Monitoring {
   /** @type {MonitoringReach} */
@@ -3654,7 +3656,10 @@ export class Monitoring {
       const home = this.#one(`SELECT project FROM bundles WHERE bundle_id = ?`, q.bundle);
       const project = home && typeof home.project === "string" && home.project ? home.project : null;
       return this.record.transact(() => {
-        const id = `${this.record.allocId("INFO", at.slice(0, 4)).id}-${GATHERING_BUNDLE_SLUG}`;
+        /* record-core's answer is an id, or its `MintExhausted`, which alone carries `ok` (false): relayed, nothing landed. */
+        const minted = this.record.allocId("INFO", at.slice(0, 4));
+        if ("ok" in minted) return { ok: false, reason: minted.reason, detail: minted.detail };
+        const id = `${minted.id}-${GATHERING_BUNDLE_SLUG}`;
         const title = (say ? say.title : localize("monitoring.gathered", "Gathered for {id}: {target}", { id: String(q.id), target: String(q.target || filed.locator) })).replace(/[\p{Cc}]+/gu, " ").slice(0, 200);
         const retrieved = typeof doc.retrieved === "string" && doc.retrieved ? doc.retrieved : at;
         const md = ["---", `id: ${id}`, "object_type: information", "schema: information@2",
@@ -3732,7 +3737,7 @@ export class Monitoring {
      the chain is built once. A caller supplies no hop, no replay URL and no CDX evidence: acquire re-checks
      eligibility and builds the archive hop from the record IT fetched, which is exactly why the invocation names
      only the document address (R36). The daemon class is the one the archive arm admits for a monitoring path. */
-  /** @param {unknown} address the document address, handed to `acquire` as read */
+  /** @param {string} address the document address, handed to `acquire` as read */
   async #fireArchiveFallback(address) {
     try {
       const r = await this.capture.acquire({ via: "archive.org", address }, { cls: "daemon" });
@@ -4139,9 +4144,12 @@ export class Monitoring {
       /** @type {ArchiveEligibleItem[]} */
       const eligible = [];
       for (const r of read.slice(0, limit)) {
-        const reach = this.capture.sourceReachability({ addressNorm: r.address_norm, now: nowIso });
+        /* capture's table keys each row by its address, a text */
+        const address = r.address_norm;
+        if (typeof address !== "string") continue;
+        const reach = this.capture.sourceReachability({ addressNorm: address, now: nowIso });
         if (reach && reach.fallback_eligible === true)
-          eligible.push({ address: r.address_norm, first_failure_since: r.first_failure_since ?? null, reachability: reach });
+          eligible.push({ address, first_failure_since: r.first_failure_since ?? null, reachability: reach });
       }
       return { ok: true, at: nowIso, eligible, limit, truncated: read.length > limit, paused };
     } catch (e) {
@@ -4700,10 +4708,12 @@ export function monitoringOps(m, url, body) {
 
 /** What `storeRefusal` is handed (control-plane R23, R25): a refusal (`ok: false` below 500) with the store's reply, or a
  *  silence with the correlation id of a `STORE_INTERNAL_ERROR` where it gave one.
- *  @typedef {{refused?: boolean, reply?: {body: object, status: number} | null, correlation?: string | undefined}} StoreRefusal */
+ *  @typedef {{refused: true, reply: {body: object, status: number}, answered?: boolean, result?: unknown,
+ *  correlation?: string | undefined}} StoreRefusal */
 /** What the control plane's envelope reader (`doAnswer`) answers of the Durable Object's reply: whether the store
  *  answered, and its answer (the `monitor` service's `{status, body}`, read here), beside a refusal's or a silence's parts.
- *  @typedef {StoreRefusal & {answered?: boolean, result?: unknown}} StoreEnvelope */
+ *  @typedef {StoreRefusal | {refused?: false | undefined, reply?: {body: object, status: number} | null | undefined,
+ *  answered?: boolean, result?: unknown, correlation?: string | undefined}} StoreEnvelope */
 /** What the plane's door hands `monitorOp` (K72 (11)): the control plane's envelope (`json`, `requiredArgument`,
  *  `storeSilent`, `storeRefusal`, `doAnswer`) and what it decided of the caller (`viaSession` and `sessViewer` for a
  *  member's session, `cls` for a credential), with the store's name. `R` is what its envelope answers, `P` what the
