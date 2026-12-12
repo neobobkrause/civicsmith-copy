@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { world } from "./fixture.mjs";
 import { compile, FIELDS, MEANING, MACHINE_READ_KINDS, CAP_DOES_NOT_APPLY, CHAIN_DOES_NOT_APPLY } from "../../../src/query.mjs";
 import { CONTENT_EXTENT_KINDS } from "../../../src/content/index.mjs";
-import { STEP_KINDS, CHAIN_KIND_MIXED, MACHINE_READ_KINDS as TEXT_CHAIN_MACHINE_READ_KINDS } from "../../../src/textchain.mjs";
+import { STEP_KINDS, STEP_NAMES, stepKindOf, CHAIN_KIND_MIXED, MACHINE_READ_KINDS as TEXT_CHAIN_MACHINE_READ_KINDS } from "../../../src/textchain.mjs";
 import { normalizeType } from "../../../src/record-grammar/types.mjs";
 import { word, hasWord } from "../../../src/setup-words/index.mjs";
 /** @import { CompileArgs } from "../../../src/query.mjs" */
@@ -222,7 +222,7 @@ test("R6 the content: arm's sub-fields over the content table, and passage: over
   assert.deepEqual(ids("content:layer"), [], "a kind no row holds");
   /* content R14, DEC-4: a machine reading also finds the units read in more than one way. */
   assert.equal(MACHINE_READ_KINDS, TEXT_CHAIN_MACHINE_READ_KINDS, "text-chain's list, re-exported (N104)");
-  assert.deepEqual(MACHINE_READ_KINDS, Object.entries(STEP_KINDS).filter(([, s]) => s.machine).map(([k]) => k),
+  assert.deepEqual(MACHINE_READ_KINDS, STEP_NAMES.filter((k) => stepKindOf(k)?.machine === true),
     "the step kinds text-chain marks machine readings (its R91), never a list of this module's");
   assert.ok(MACHINE_READ_KINDS.length >= 2);
   /* Every machine reading, whatever text-chain lists, also selects the mixed units; a kind that is not one does not. */
