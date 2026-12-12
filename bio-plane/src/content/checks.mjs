@@ -126,6 +126,19 @@ export const VERSION_NOTICE_CHECKS = {
 /* =====================================================================
  * REC-82 / IC-83 — C-45, THE EXTENT GRAMMAR'S ROWS (R48), copied from the catalogue unchanged but for each `where`.
  * ===================================================================== */
+/** One refusal row: its check number, the site in this module that answers it, and the member's translation (DEC-49).
+ *  @typedef {{check: string, where: string, translation: string}} CheckRow */
+/** C-45's rows by code, as `checkContentExtent` and the citation checks answer them (R7, R27, R48).
+ *  @type {{
+ *   CONTENT_EXTENT_OUT_OF_RANGE: CheckRow,
+ *   CONTENT_EXTENT_NO_CHAIN: CheckRow,
+ *   CONTENT_EXTENT_UNREADABLE: CheckRow,
+ *   CONTENT_EXTENT_NO_PRODUCER: CheckRow,
+ *   CONTENT_EXTENT_NOT_A_CONTAINER: CheckRow,
+ *   CONTENT_ROW_UNKNOWN: CheckRow,
+ *   CONTENT_ROW_NOT_THIS_TARGET: CheckRow,
+ *   CONTENT_EXTENT_NO_IMAGE_PAINTED: CheckRow
+ *  }} */
 export const CONTENT_EXTENT_CHECKS = {
   CONTENT_EXTENT_OUT_OF_RANGE: {
     check: 'C-45.1',

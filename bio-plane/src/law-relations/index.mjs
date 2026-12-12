@@ -52,11 +52,12 @@ import { word, localize } from "../setup-words/index.mjs";
  * @typedef {{readonly exec: (query: string, ...bindings: SqlBinding[]) => Iterable<StoreRow, undefined, undefined>}} LawSql
  */
 /**
- * A content row as the host's `content` answers it, the parts this module reads (R2, R4).
+ * A content row as the host's `content` answers it (`contentRow`), the parts this module reads (R2, R4): its columns
+ * as stored, and its extent read back, an object or null.
  * @typedef {Object} ContentRowView
- * @property {string} bundle_id
- * @property {string} capture_sha
- * @property {string} extent_kind
+ * @property {SqlValue | undefined} bundle_id
+ * @property {SqlValue | undefined} capture_sha
+ * @property {SqlValue | undefined} extent_kind
  * @property {unknown} extent
  */
 /**
@@ -114,8 +115,12 @@ import { word, localize } from "../setup-words/index.mjs";
  *   readonly citations?: readonly LookupCitation[] | undefined, readonly label?: string | undefined}} LookupAnswer
  */
 /**
- * A refusal the host mints and this module hands back as the host gives it ("the host's" in the requirements).
- * @typedef {{readonly ok: false, readonly reason: string} & Fields} HostRefusal
+ * A refusal the host mints and this module hands back as the host gives it ("the host's" in the requirements): its
+ * code as `reason` and `code`, its catalogue row's `check` and `translation`, and one `detail` sentence (DEC-49), as
+ * `standards` states its refusals; beside them, the fields the host adds for one code (the standard, end or portion at
+ * fault, the op, the date, the fields rejected and accepted, the proposal), each read where it is read.
+ * @typedef {{readonly ok: false, readonly reason: string, readonly code: string, readonly check: string,
+ *   readonly translation: string, readonly detail: string} & Fields} HostRefusal
  */
 /**
  * R13: the reads `standards` passes at construction, every one required. Each is only read here, so each is
@@ -533,16 +538,19 @@ const WORDS = Object.freeze({
   incorporates: "incorporates",
   interprets: "interprets", applies: "applies", holds_invalid: "holds invalid", requires: "requires",
 });
+/* Every type above has its word in `WORDS`; the type's own name stands in only where one is missing. */
+/** @param {string} t @returns {string} */
+const wordOf = (t) => WORDS[t] ?? t;
 
 /** R7: a connection kind this module owns: its name, its members' word and its class.
- *  @typedef {{readonly kind: string, readonly word: string | undefined, readonly class: string}} ConnectionKind */
+ *  @typedef {{readonly kind: string, readonly word: string, readonly class: string}} ConnectionKind */
 /** R7: the connection kinds this module owns, each with its members' word (K1486). Names of their own, because
  *  `events` holds `amends` (KIND_TAKEN; K1521).
  *  @type {readonly ConnectionKind[]} */
 export const CONNECTION_KINDS = Object.freeze([
-  ...LAW_RELATIONS.temporal.map((t) => ({ kind: `law_${t}`, word: WORDS[t], class: "evidentiary" })),
-  ...LAW_RELATIONS.referential.map((t) => ({ kind: `law_${t}`, word: WORDS[t], class: "evidentiary" })),
-  ...COURT_LINKS.map((t) => ({ kind: `court_${t}`, word: WORDS[t], class: "evidentiary" })),
+  ...LAW_RELATIONS.temporal.map((t) => ({ kind: `law_${t}`, word: wordOf(t), class: "evidentiary" })),
+  ...LAW_RELATIONS.referential.map((t) => ({ kind: `law_${t}`, word: wordOf(t), class: "evidentiary" })),
+  ...COURT_LINKS.map((t) => ({ kind: `court_${t}`, word: wordOf(t), class: "evidentiary" })),
   { kind: "in_force_at_event", word: word("label.connectionkinds.in_force_at_event"), class: "derived" },
 ].map((k) => Object.freeze(k)));
 /** R7: the owner name `standards` registers these kinds under, unchanged by the split. */
@@ -1270,10 +1278,10 @@ export class LawRecords {
         if (typeof text !== "string") continue;
         const hit = (this.k.recognise(text).citations || []).find((x) => x.volume === c.volume && x.reporter === c.reporter
                                                                       && x.page === c.page);
-        if (hit) found.push({ standard: sid, content_id: cid, capture_sha: row.capture_sha, bundle_id: row.bundle_id,
-                              extent: { kind: row.extent_kind,
-                                        ...(/** @type {Fields} JSON.parse's object, spread as the language spreads any value */ (
-                                          safeJson(row.extent) || {})) },
+        /* content's extent is already read back (an object, or null): carried whole, beside its kind (R4). */
+        if (hit) found.push({ standard: sid, content_id: cid, capture_sha: String(row.capture_sha),
+                              bundle_id: String(row.bundle_id),
+                              extent: { kind: String(row.extent_kind), ...(isObj(row.extent) ? row.extent : {}) },
                               at: { start: hit.start, end: hit.end } });
       }
     }

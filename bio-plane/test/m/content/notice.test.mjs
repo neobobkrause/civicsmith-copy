@@ -6,7 +6,7 @@ import { world, V, LAYER } from "./fixture.mjs";
 import { canonicalExtent, VERSION_NOTICE_ADDRESSES_MAX, VERSION_NOTICE_GRADES, VERSION_NOTICE_CHECKS } from "../../../src/content/index.mjs";
 
 /** @import { MintAnswer } from "../../../src/content/index.mjs" */
-/** @import { Extent } from "../../../src/content/extent-core.mjs" */
+/** @import { Extent } from "../../../src/content/extent.mjs" */
 
 /** A text unit as the test's readings hand it to content. @typedef {{extent: string | undefined, ref: string, text: string, truncated: boolean}} TestUnit */
 /** @import { ReadingFacts } from "./fixture.mjs" */

@@ -9,7 +9,7 @@ import { mkdirSync, writeFileSync, statSync, copyFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, basename } from "node:path";
 import { densePdf } from "./dense.mjs";
-import { smallObjectsPdf } from "./smallobjects.mjs";
+import { smallObjectsPdf, smallObjectsShapeOf } from "./fixtures.mjs";
 
 /**
  * What the worker this probe writes answers a read (R2: its own channel).
@@ -70,7 +70,12 @@ for (const spec of specs) {
   /** @type {string} */
   let file;
   if (kind === "dense") { file = `d${a}-${b}.pdf`; writeFileSync(join(dir, "pdfs", file), densePdf({ pages: Number(a), linesPerPage: Number(b) })); }
-  else if (kind === "small") { file = `s-${a}.pdf`; writeFileSync(join(dir, "pdfs", file), smallObjectsPdf(a)); }
+  else if (kind === "small") {
+    /* pdf-reader's shape of the file, read from the argument by its own reader; an argument it does not name is said and skipped */
+    const shape = smallObjectsShapeOf(a ?? "");
+    if (!shape) { console.log(`${spec}: pdf-reader names no small-objects shape "${a}" (annots or tagged)`); continue; }
+    file = `s-${shape}.pdf`; writeFileSync(join(dir, "pdfs", file), smallObjectsPdf(shape));
+  }
   else { file = basename(spec.slice(5)); copyFileSync(spec.slice(5), join(dir, "pdfs", file)); }
   let lo = 16, hi = Number(process.env.PROBE_HI || 320);
   const top = await run(file, hi);

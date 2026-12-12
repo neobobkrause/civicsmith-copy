@@ -25,7 +25,7 @@
 import {
   CONTENT_EXTENT_KINDS as ALGEBRA_KINDS, CONTENT_EXTENT_A1_RE, canonicalExtent as algebraCanonical,
   describeExtent as algebraDescribe, contentCitedAs as algebraCitedAs, rangeCorners, a1ToRowCol,
-  chainKindFor, checkChain, STEP_KINDS, CHAIN_KIND_MIXED, rectSpace, RECT_USER_SPACE,
+  chainKindFor, chainOf, STEP_KINDS, CHAIN_KIND_MIXED, rectSpace, RECT_USER_SPACE,
 } from "../textchain.mjs";
 import {
   CONTENT_EXTENT_KIND_NO_PRODUCER, CONTENT_ID_RE, CONTENT_EXTENT_DOCUMENT_ONLY, checkContentExtent as coreCheck,
@@ -36,8 +36,34 @@ import { canonicalJson } from "../record-grammar/json.mjs";
 import { sha256HexSync } from "../record-grammar/sha256.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 
-/** @import { Rect, ContentExtentName, Chain } from "../textchain.mjs" */
-/** @import { Extent, Ctx, Container, Refusal, ExtentRelation, Undetermined } from "./extent-core.mjs" */
+/** @import { Rect, ContentExtentName, Chain, ContentExtentKind, FurtherContentExtentKinds } from "../textchain.mjs" */
+/** An extent naming a part of a captured document, as content's grammar READS it: a caller supplies it, so each field
+ *  is read member by member and checked before use. Content owns the extent grammar, so this is its own channel (R2).
+ *  `rect` is given its array shape so `Array.isArray` narrows it without widening to `any[]`, or null, which a caller
+ *  hands for a page with no rectangle and the grammar reads as none (R12); every other field is read as unknown.
+ *  @typedef {{readonly [member: string]: unknown} & {readonly rect?: unknown[] | null}} Extent */
+/** A basis leg's flat frontmatter fields, as content's grammar reads them (`legExtent`). @typedef {{readonly [field: string]: unknown}} LegFields */
+/** A capture's context, what only the record can answer about it (`./index.mjs`' `contentContextFor`), or the
+ *  document-only caller's `CONTENT_EXTENT_DOCUMENT_ONLY`. Every member is read defensively.
+ *  @typedef {{readonly known?: boolean, readonly chain?: unknown[] | null, readonly pageCount?: unknown, readonly container?: Container, readonly pageBoxes?: unknown}} Ctx */
+/** A refusal in C-45's shape (DEC-49): the code, its row's `check` and member `translation`, and the figure in `detail`.
+ *  @typedef {{ok: false, code: string, check: string, translation: string, detail: unknown}} Refusal */
+/** How two extents of one capture stand to each other (R6). @typedef {"same" | "narrower" | "wider" | "disjoint" | "unreadable"} ExtentRelation */
+/** "Admitted, bound not held": the level not held and the sentence naming it (R8, CPDF-22). @typedef {{level: string, why: string}} Undetermined */
+/** A capture's container extent, as the record holds it (`contentContextFor`'s `container`). Each level is
+ *  independently nullable (the record may not hold it); the code's `Array.isArray`/`Number.isInteger` guards read a
+ *  figure only where held. Content's own channel (R2), so a figure present is its stated type.
+ *  @typedef {object} Container
+ *  @property {Array<{readonly name?: string, readonly rows?: number | null, readonly cols?: number | null}> | null} [sheets]
+ *  @property {number | null} [paragraphs]
+ *  @property {Array<{readonly shapes?: number | null}> | null} [slides]
+ *  @property {Array<{readonly rows?: number, readonly cols?: number}> | null} [tables]
+ *  @property {Array<{readonly part?: string, readonly page?: number, readonly rect?: number[]}> | null} [images]
+ *  @property {string | null} [format]
+ *  @property {boolean | null} [office]
+ *  @property {string | null} [container_name]
+ *  @property {string | null} [page_images_why]
+ *  @property {string | null} [kind_why] */
 /** A sheet/table grid box, 1-based corners ordered. @typedef {{r0: number, c0: number, r1: number, c1: number}} GridBox */
 /** A grid box named by a sheet or table extent: the grid (sheet name or table index) and its ordered 1-based corners,
  *  or null for the whole grid. @typedef {{grid: string | number, at: GridBox | null}} GridCells */
@@ -54,7 +80,10 @@ export { CONTENT_EXTENT_CHECKS, CONTENT_EXTENT_KIND_NO_PRODUCER, CONTENT_ID_RE, 
  *  change, a comment, a core property or a slide's speaker notes, addressed by the PART of the container its bytes sit
  *  in, the element it is anchored at, and the item's own kind. The human form says ENVELOPE on purpose and is never
  *  the body's: a reviewer's comment and an editor's name are the document's own bytes, and still not what the
- *  document SAYS. `cited_as` keeps them apart on every row. */
+ *  document SAYS. `cited_as` keeps them apart on every row.
+ *  The table's kind is open, one entry type for every kind (text-chain's `ContentExtentKind`), so a reader of its
+ *  values reads each the same way and a kind joining it changes no stated type (R23).
+ *  @type {Readonly<Record<string, ContentExtentKind>>} */
 export const CONTENT_EXTENT_KINDS = Object.freeze({
   ...ALGEBRA_KINDS,
   "doc-part": { landed: true, human: localize("content.extent.part_human", "a part of the document outside its body text (a footnote, endnote, header, footer, comment, tracked deletion, text box, speaker note, master text or cell note)") },
@@ -95,7 +124,7 @@ export const CONTENT_EXTENT_OWN_CHECKS = Object.freeze({
 
 /** @param {unknown} v @returns {v is {readonly [k: string]: unknown}} */
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-/** @param {unknown[] | undefined} r @returns {r is Rect} */
+/** @param {unknown[] | null | undefined} r @returns {r is Rect} */
 const isRect = (r) => Array.isArray(r) && r.length === 4 && r.every((/** @type {unknown} */ n) => typeof n === "number" && Number.isFinite(n));
 /** @param {Rect} r @returns {Rect} */
 const normRect = (r) => /** @type {Rect} */ ([Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])]);
@@ -459,11 +488,13 @@ export function imagePageUndetermined(extent, ctx = {}) {
  *  record arms are skipped. Order: the core's kind arms (`dom`, an unknown kind); then this module's space arm
  *  (C-45.13) before any number is read; then the envelope item's shape and its anchor; then every core arm; then
  *  the MediaBox bound (C-45.1). A bound the context does not hold is never a refusal (R8).
- *  @param {unknown} extent @param {Ctx} [ctx] @returns {Refusal | null} */
-export function checkContentExtent(extent, ctx = {}) {
+ *  `further` is text-chain's: kinds put beside the grammar's for one question (a test's unlanded kind), read only for
+ *  a kind that is not one of them, and handed to the core (text-chain's `contentExtentKindOf`).
+ *  @param {unknown} extent @param {Ctx} [ctx] @param {FurtherContentExtentKinds} [further] @returns {Refusal | null} */
+export function checkContentExtent(extent, ctx = {}, further) {
   const e = /** @type {Extent | null} */ (isObj(extent) ? extent : null);
   if (!e || e.kind === CONTENT_EXTENT_KIND_NO_PRODUCER || !Object.prototype.hasOwnProperty.call(CONTENT_EXTENT_KINDS, /** @type {string} */ (e.kind)))
-    return coreCheck(extent, ctx);
+    return coreCheck(extent, ctx, further);
   /* DEC-49 REGION is-content-extent-space */
   if ((e.kind === "pdf-page" || e.kind === "image") && rectSpace(e) !== RECT_USER_SPACE)
     return refusal("CONTENT_EXTENT_NOT_USER_SPACE",
@@ -540,9 +571,11 @@ export function unitTargetOf(extent) {
  *  as CONTAINING machine-read text by every reader that labels it (DEC-4). */
 /** @param {unknown} chain @param {UnitTarget | null} [target] @returns {string | null} */
 export function unitChainKind(chain, target) {
-  if (chain == null || checkChain(chain)) return null;
-  if (target && Number.isInteger(target.page)) return chainKindFor(/** @type {Chain} */ (chain), target.page);
-  const derivations = /** @type {Chain} */ (chain).filter((s) => STEP_KINDS[s.step] && STEP_KINDS[s.step].role === "derivation");
+  /* text-chain's reader: the same array exactly when `checkChain` passes it, else null (its R4) */
+  const held = chain == null ? null : chainOf(chain);
+  if (!held) return null;
+  if (target && Number.isInteger(target.page)) return chainKindFor(held, target.page);
+  const derivations = held.filter((s) => STEP_KINDS[s.step] && STEP_KINDS[s.step].role === "derivation");
   if (!derivations.length) return null;
   /** @type {Set<number>} */
   const pages = new Set();
@@ -553,11 +586,11 @@ export function unitChainKind(chain, target) {
     if (!isObj(ext) || ext.kind !== "pages" || !Array.isArray(ext.pages) || !ext.pages.length) return null;
     for (const p of ext.pages) if (typeof p === 'number' && Number.isInteger(p) && p >= 0) pages.add(p);
   }
-  if (!pages.size) return unscoped ? chainKindFor(/** @type {Chain} */ (chain), 0) : null;
+  if (!pages.size) return unscoped ? chainKindFor(held, 0) : null;
   /** @type {Set<string>} */
   const kinds = new Set();
   for (const p of pages) {
-    const k = chainKindFor(/** @type {Chain} */ (chain), p);
+    const k = chainKindFor(held, p);
     if (k == null) return null;
     kinds.add(k);
   }

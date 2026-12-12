@@ -7,7 +7,7 @@
    writes them (`w.read`). A fresh world per test. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, refused } from "./fixture.mjs";
+import { world, V, refused, derived, readOf, graded } from "./fixture.mjs";
 import { localize } from "../../../src/setup-words/index.mjs";
 import { CONNECTION_PAIR_CHECKS, CONNECTION_CHOICE_CHECKS, checkConnectionPairCovers }
   from "../../../src/connections/index.mjs";
@@ -58,7 +58,7 @@ const sideOf = (k, cap) => (k.a_capture_sha === cap ? "a" : "b");
 test("Terms, R1, R4 (converts reading-position): a connection is exactly its 14 keys and its determining pair exactly its 7; positioned only when both ends are placed; the basis names the pair; a row from before pairs were kept reads null", () => {
   const w = world();
   const { a, b, c, d } = threeDocs(w);
-  const byE = w.k.read({ entityId: E, viewer: V("x") });
+  const byE = readOf(w.k.read({ entityId: E, viewer: V("x") }));
   assert.equal(byE.ok, true); assert.equal(byE.count, 3);
   for (const k of [...byE.connections, ...d.connections]) {
     assert.deepEqual(Object.keys(k).sort(), CONNECTION_KEYS, "the connection's keys, exactly (no choice stands, so no on_point)");
@@ -92,7 +92,7 @@ test("Terms, R1, R4 (converts reading-position): a connection is exactly its 14 
   assert.ok(AC.basis.includes(localize("connections.index.read_at_one_end", " (read at {ref} on one end only; the other reading does not say where)", { ref: "page 2" })));
 
   /* R4 by capture: A's two connections, and only those. */
-  const byC = w.k.read({ captureSha: a, viewer: V("x") });
+  const byC = readOf(w.k.read({ captureSha: a, viewer: V("x") }));
   assert.equal(byC.ok, true); assert.equal(byC.count, 2); assert.equal(byC.capture_sha, a);
   for (const k of byC.connections) {
     assert.ok([k.a_capture_sha, k.b_capture_sha].includes(a));
@@ -105,13 +105,13 @@ test("Terms, R1, R4 (converts reading-position): a connection is exactly its 14 
   w.entity(E2);
   w.resolve(c, C, "Ord. 2", E2, "B"); w.read(c, C, "Ord. 2", [null]);
   w.resolve(x, D, "Ord. 2", E2, "B");
-  const [CD] = w.k.derive({ entityId: E2 }).connections;
-  assert.deepEqual([CD.determining_pair.positioned, CD.determining_pair.a_position, CD.determining_pair.b_position], [false, null, null]);
-  assert.ok(CD.basis.includes(localize("connections.index.read_at_neither", " (neither reading says where in its document the reference was read)")));
+  const [CD] = derived(w.k.derive({ entityId: E2 })).connections;
+  assert.deepEqual([CD.determining_pair?.positioned, CD.determining_pair?.a_position, CD.determining_pair?.b_position], [false, null, null]);
+  assert.ok(CD.basis?.includes(localize("connections.index.read_at_neither", " (neither reading says where in its document the reference was read)")));
 
   /* A row derived before pairs were kept: determining_pair is null (a third state), the key still present. */
   w.st.sql.exec(`UPDATE connections SET a_ref=NULL, b_ref=NULL WHERE entity_id=?`, E);
-  for (const k of w.k.read({ entityId: E, viewer: V("x") }).connections) {
+  for (const k of readOf(w.k.read({ entityId: E, viewer: V("x") })).connections) {
     assert.deepEqual(Object.keys(k).sort(), CONNECTION_KEYS);
     assert.equal(k.determining_pair, null);
   }
@@ -122,7 +122,7 @@ test("R7, R8, R10 (converts reading-position): per connection, the pair's own pa
   const { a, c } = threeDocs(w);
   const mint = minter(w);
 
-  const p2 = w.k.portionGrade({ contentId: mint(A, a, page(1)), viewer: V("x") });
+  const p2 = graded(w.k.portionGrade({ contentId: mint(A, a, page(1)), viewer: V("x") }));
   assert.equal(p2.ok, true);
   assert.deepEqual([p2.connection_grade, p2.established, p2.needs_confirmation], ["A", true, false]);
   assert.deepEqual(p2.counts, { connections: 2, reaching: 2, undetermined: 0, outside: 0 });
@@ -131,7 +131,7 @@ test("R7, R8, R10 (converts reading-position): per connection, the pair's own pa
     assert.equal(e.grade, "A"); assert.equal(e.code, undefined);
   }
 
-  const p9 = w.k.portionGrade({ contentId: mint(A, a, page(8)), viewer: V("x") });
+  const p9 = graded(w.k.portionGrade({ contentId: mint(A, a, page(8)), viewer: V("x") }));
   assert.deepEqual([p9.connection_grade, p9.established], [null, false]);
   assert.deepEqual(p9.counts, { connections: 2, reaching: 0, undetermined: 0, outside: 2 });
   for (const e of p9.outside) {
@@ -140,7 +140,7 @@ test("R7, R8, R10 (converts reading-position): per connection, the pair's own pa
     assert.ok(e.why.includes("page 2"), "the outside reason names the place it was read at");
   }
 
-  const pc = w.k.portionGrade({ contentId: mint(C, c, page(0)), viewer: V("x") });
+  const pc = graded(w.k.portionGrade({ contentId: mint(C, c, page(0)), viewer: V("x") }));
   assert.equal(pc.connection_grade, null);
   assert.deepEqual(pc.counts, { connections: 2, reaching: 0, undetermined: 2, outside: 0 }, "undetermined per pair, never none");
   for (const e of pc.undetermined) {
@@ -150,14 +150,14 @@ test("R7, R8, R10 (converts reading-position): per connection, the pair's own pa
 
   /* Over-strictness: a document citation earns from every connection its document has, placed or not. */
   for (const [bundle, cap] of [[A, a], [C, c]]) {
-    const g = w.k.portionGrade({ contentId: mint(bundle, cap, DOCUMENT), viewer: V("x") });
+    const g = graded(w.k.portionGrade({ contentId: mint(bundle, cap, DOCUMENT), viewer: V("x") }));
     assert.equal(g.connection_grade, "A");
     assert.deepEqual(g.counts, { connections: 2, reaching: 2, undetermined: 0, outside: 0 }, bundle);
     for (const e of g.reaching) assert.equal(e.why, localize("connections.index.whole_document_citation", "this citation is of the whole document, so every connection the document has is inside it"));
   }
   /* …and still with no pair recorded on any row. */
   w.st.sql.exec(`UPDATE connections SET a_ref=NULL, b_ref=NULL`);
-  const nd = w.k.portionGrade({ contentId: mint(C, c, DOCUMENT), viewer: V("x") });
+  const nd = graded(w.k.portionGrade({ contentId: mint(C, c, DOCUMENT), viewer: V("x") }));
   assert.deepEqual(nd.counts, { connections: 2, reaching: 2, undetermined: 0, outside: 0 });
 });
 
@@ -198,7 +198,7 @@ test("R8 (converts reading-position-occurrences): the pair is one occurrence —
   const w = world();
   const { a } = occurrences(w);
   const mint = minter(w);
-  const [conn] = w.k.read({ entityId: E, viewer: V("x") }).connections;
+  const [conn] = readOf(w.k.read({ entityId: E, viewer: V("x") })).connections;
   assert.deepEqual(conn.determining_pair[`${sideOf(conn, a)}_position`], place(2), "the pair is the first read");
 
   const [k9, e9] = only(w.k.portionGrade({ contentId: mint(A, a, page(8)), viewer: V("x") }));
@@ -294,7 +294,7 @@ test("R6, R9 (converts reading-position-occurrences): a re-read that drops the c
   assert.equal(k9, "outside", "page 9 is no longer read: the machine's pair (page 3) answers, outside it");
 
   for (const arm of [{ entityId: E }, { captureSha: a }]) {
-    const [k] = w.k.read({ ...arm, viewer: V("x") }).connections;
+    const [k] = readOf(w.k.read({ ...arm, viewer: V("x") })).connections;
     const op = k.on_point[sideOf(k, a)];
     assert.deepEqual([op.lapsed, op.occurrence], [true, occ(8)], JSON.stringify(Object.keys(arm)));
     assert.match(k.determining_pair.selection.says, /LAPSED/);
@@ -327,6 +327,6 @@ test("R9 (converts reading-position-occurrences): a choice made before occurrenc
   assert.notEqual(k2, "reaching");
   assert.deepEqual([e2.on_point.lapsed, e2.on_point.ambiguous], [true, true]);
   assert.deepEqual(e2.on_point.occurrences, [6, 11].map((i) => ({ occurrence: occ(i), position: place(i) })));
-  const [row] = w.k.read({ entityId: E, viewer: V("x") }).connections;
+  const [row] = readOf(w.k.read({ entityId: E, viewer: V("x") })).connections;
   assert.equal(row.on_point[sideOf(row, a)].ambiguous, true, "stated on the read arm too");
 });

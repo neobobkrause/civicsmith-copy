@@ -158,7 +158,8 @@ test("R12 a holder is a person entity, the same entity across every role it has 
   const a = w.l.holderAt({ office: o1, at: "2012-01-01", viewer: ANN }), b = w.l.holderAt({ office: o2, at: "2018-01-01", viewer: ANN });
   assert.equal(a.holder, ada);
   assert.equal(b.holder, ada, "the same entity in both roles");
-  assert.equal(w.ents.readEntity({ entityId: a.holder }).entity.kind, "person");
+  const held = w.ents.readEntity({ entityId: a.holder });
+  assert.equal(held.ok && held.found ? held.entity.kind : null, "person");
   assert.match(a.holder, /^ENT-/, "an entity id, never a name");
 });
 

@@ -15,6 +15,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
 import { keyedServiceOff } from "../acquisition/fixtures.mjs";
+import { provenanceOf } from "../../../src/provenance/index.mjs";
 import { contentOf } from "../../../src/content/index.mjs";
 import { recogniseCitations } from "../../../src/idspaces.mjs";
 import { LawRecords, weakestCeiling } from "../../../src/law-relations/index.mjs";
@@ -113,9 +114,11 @@ export const MACHINE = "class:ai";
 export const REASON = "The selectboard cites it in its permits, so the group records how the two bear on each other.";
 const LAYER = [{ step: "layer", tier: 1, container: "pdf", cap: null, measured_by: null, calibration: null }];
 
-/* The host's refusals, as `standards` mints them: a code and a sentence, never this module's rows. */
+/* The host's refusals, as `standards` mints them: a code, a row and a sentence, never this module's rows; `host` marks
+   each as the stand-in host's, so a test sees it handed back as given. */
 /** @param {string} code @param {Fields} [extra] @returns {HostRefusal} */
-const hostRefusal = (code, extra = {}) => ({ ok: false, reason: code, code, host: true, detail: `the host's ${code}`, ...extra });
+const hostRefusal = (code, extra = {}) => ({ ok: false, reason: code, code, check: `host:${code}`, translation: `the host's ${code}`, host: true,
+   detail: `the host's ${code}`, ...extra });
 
 /** A world: the real record-core, membership and content over one storage, a host over them, and `law`, the
  *  `LawRecords` constructed over the host (unless `construct: false`). `members`: bob and carol members, alice an
@@ -134,13 +137,13 @@ export function world({ construct = true, lookup = null } = {}) {
     /** @param {string} s */
     readingOf: (s) => (ex.readings[s] ? { reading: { page_boxes: null }, chain: LAYER, pageCount: 3, textContainer: null,
                                           captureFormat: null, ...ex.readings[s] } : null),
-    /** @param {string} s */
-    unitsOf: (s) => ex.units[s] || { units: [], state: null },
+    /** @param {unknown} s */
+    unitsOf: (s) => (typeof s === "string" && ex.units[s]) || { units: [], state: null },
     capturesReadFor: () => [],
     onReading: () => ({ ok: true }),
   };
+  provenanceOf(host, { record, membership }).migrate();
   const content = contentOf(host, { record, membership, extraction, now: () => "2026-10-01T00:00:00Z" });
-  content.provenance.migrate();
   content.migrate();
   /** @type {Map<string, StandIn>} */
   const standards = new Map();     // the stand-in standards, by id
