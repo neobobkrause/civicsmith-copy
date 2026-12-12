@@ -267,7 +267,7 @@
  * @property {unknown} [limit]
  * @property {unknown} [offset]
  * @property {string[] | null | undefined} [ids] a selection's bundle ids, intersected with the query
- * @property {string[] | null | undefined} [facets] field names; absent or empty is `DEFAULT_FACETS`
+ * @property {string[] | false | null | undefined} [facets] field names; absent, false, null or empty is `DEFAULT_FACETS`
  * @property {unknown} [implicitOp] `"or"` joins bare words by OR; anything else by AND
  * @property {unknown} [snippetChars] the snippet's length in tokens
  * @property {unknown} [rows] a meaning arm, for the meaning-grain shape
