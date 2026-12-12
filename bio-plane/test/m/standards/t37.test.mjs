@@ -179,7 +179,7 @@ test("R40 R43 an adoption whose act is an event stores the body: the one entity 
   const body = w.entity("Port Ellery Selectboard"), other = w.entity("Marlow Schools Board");
   const p = w.passage();
   const meeting = (/** @type {string[]} */ concerns) => {
-    const e = w.events.createEvent({ kind: "meeting", concerns, attestations: [{ testimony: "I was there.", value: "2022-01-01" }], by: V("bob") });
+    const e = (w.events ?? assert.fail("seeded() wires events")).createEvent({ kind: "meeting", concerns, attestations: [{ testimony: "I was there.", value: "2022-01-01" }], by: V("bob") });
     assert.equal(e.ok, true, JSON.stringify(e).slice(0, 300));
     return e.event_id;
   };

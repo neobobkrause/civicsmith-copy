@@ -105,7 +105,7 @@ test("R64 R40 an adoption whose act is an event the record holds, with its citat
   const w = seeded();
   const body = w.entity("Port Ellery Selectboard");
   const p = w.passage("minutes");
-  const e = w.events.createEvent({ kind: "meeting", concerns: [body], by: V("bob"),
+  const e = (w.events ?? assert.fail("seeded() wires events")).createEvent({ kind: "meeting", concerns: [body], by: V("bob"),
                                    attestations: [{ captureSha: p.capSha, extent: PAGE0 }] });
   assert.equal(e.ok, true, JSON.stringify(e).slice(0, 300));
   const std = held(w.declare({ cite: MHS, kind: "standard", issuer: "MHSI", period: { from: "2020-01-01", to: null } })).id;
