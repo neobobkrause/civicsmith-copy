@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generate } from "../../../test/pdfgen.mjs";
-import { fresh, hold, doc, member, evidenceStore } from "./fixture.mjs";
+import { fresh, hold, doc, member, evidenceStore, structureAnswer } from "./fixture.mjs";
 import { read } from "../../../src/reading-pipeline/index.mjs";
 /** @import { ReadDocument, ReadAnswer } from '../../../src/reading-pipeline/index.mjs' */
 /** @import { ScriptedMember, WorldEnv } from './fixture.mjs' */
@@ -27,7 +27,7 @@ function worker(truth, { locked = false } = {}) {
     if (locked) {
       /** @type {WorkerMarker} */
       const marker = { page: null, reason: "password_required", font: null, codes: "", count: 0 };
-      return { ok: true, tier: 1, text: { document: "", pages: [], undetermined: [marker], counts: { chars: 0, undetermined: 1 } } };
+      return structureAnswer({ document: "", pages: [], undetermined: [marker], counts: { chars: 0, undetermined: 1 } }, { tier: 1, pages: truth.pages, from: body.from ?? 0, count: 0 });
     }
     const from = body.from ?? 0, last = Math.min(truth.pages, from + (body.count ?? truth.pages));
     /** @type {WorkerPage[]} */
@@ -43,7 +43,7 @@ function worker(truth, { locked = false } = {}) {
       pages.push({ page: i, text, undetermined: u }); undetermined.push(...u);
     }
     const document = pages.map((p) => p.text).filter(Boolean).join("\n");
-    return { ok: true, tier: 2, text: { document, pages, undetermined, counts: { chars: document.length, undetermined: undetermined.length } } };
+    return structureAnswer({ document, pages, undetermined, counts: { chars: document.length, undetermined: undetermined.length } }, { pages: truth.pages, from, count: last - from });
   });
 }
 

@@ -22,6 +22,7 @@ import { readingProvenance, describePages, yieldNow } from "./readingprov.mjs";
 import { word, localize } from "../setup-words/index.mjs";
 import { boundOf, statement } from "../read-bounds.mjs";
 import { decodeText } from "../ooxml.mjs";
+import { readStructureAnswer } from "../../../pdf-worker/src/answer.mjs";
 import { decodeReferences, visibleTextOfHtml, visibleTextOfHtmlYielding, visibleTextOfHtmlStream } from "./html.mjs";
 
 export { visibleTextOfHtml };
@@ -294,9 +295,11 @@ export async function tier2Escalate(env, { sha, storeName, text: given, from, co
                              ...(natural(from) && natural(count) ? { from, count } : undefined) }),
     });
     if (r.status >= 500) out.transient = true;
-    const t2 = await r.json();
-    if (!(r.ok && isSome(t2) && t2.ok && t2.text)) { out.outcome = "no_improvement"; return out; }
-    out.memberNotes = (isList(t2.notes) ? t2.notes : []).filter((n) => typeof n === "string");
+    /* the member's answer read by its own reader (pdf-worker R1-R10, R42): its text, notes and range, or its refusal; an answer
+       not of the member's form is none */
+    const t2 = readStructureAnswer(await r.json());
+    if (!(r.ok && t2 && t2.ok)) { out.outcome = "no_improvement"; return out; }
+    out.memberNotes = [...t2.notes];
     const m = mergeTier2Text(text, t2.text);
     if (m.ok) {
       /* D-251: who made the layer is a fact about the FILE; the member returns no `producer`, so tier 1's is
@@ -2060,7 +2063,8 @@ function paragraphsOfText(text, html) {
   /* Runs between blank lines; a run of no character (the text's edges, a markup-only block) is no paragraph, so `para`
      counts the paragraphs the text has, from 0, and a page's leading blank does not shift it. */
   const runs = visible.split(BLANK_LINE_RUN);
-  const lines = !html && runs.length === 1 ? runs[0].split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length) : [];
+  const only = runs.length === 1 ? runs[0] : undefined;
+  const lines = !html && only !== undefined ? only.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length) : [];
   const paragraphs = (lines.length >= 2 ? lines : runs
     .map((p) => (html ? squashHtmlRun(p) : p.trim()))
     .filter((p) => p.length))
@@ -2251,7 +2255,9 @@ function textPiece(visible, { html, at, budget, maxUnits, grain: given }) {
     const n = chunks ? chunks.length : 1;
     for (let k = chunks ? run0 : 0; k < n; k++) {
       const text = chunks ? chunks[k] : r.text;
-      const lead = chunks && k > 0 && continuesWord(chunks[k - 1], text) ? 1 : 0;
+      if (text === undefined) continue;   /* never: k is below the chunks' count */
+      const prev = chunks && k > 0 ? chunks[k - 1] : undefined;
+      const lead = prev !== undefined && continuesWord(prev, text) ? 1 : 0;
       const size = utf8Length(text) + ACQUIRE_TEXT_UNIT_ENVELOPE;
       if (!fits(units, size, room, maxUnits)) { more = true; resume = { o: r.from, p: para, q: seq, r: chunks ? k : 0 }; break; }
       room -= size;
@@ -2289,8 +2295,13 @@ async function totalsOfText(visible, html, grain) {
 function blockRows(rows, first, end) {
   /** @type {number[]} */
   const own = [];
-  for (let i = first; i < end; i++) own.push(rows ? rows[i] : i + 1);
-  return first > 0 ? [rows ? rows[0] : 1, ...own] : own;
+  for (let i = first; i < end; i++) {
+    const row = rows ? rows[i] : i + 1;
+    if (row !== undefined) own.push(row);   /* always: the block's lines are within the sheet's rows */
+  }
+  if (!(first > 0)) return own;
+  const top = rows ? rows[0] : 1;   /* read only for a later block, as before */
+  return top !== undefined ? [top, ...own] : own;
 }
 /** @param {TextUnit} u @param {SheetOfText | undefined} sheet @returns {TextUnit[]} */
 function sheetBlocks(u, sheet) {
@@ -2298,8 +2309,10 @@ function sheetBlocks(u, sheet) {
   const rows = sheet && Array.isArray(sheet.lineRows) && sheet.lineRows.length === lines.length
     && sheet.lineRows.every(Number.isInteger) ? sheet.lineRows : null;
   const head = lines[0];
+  if (head === undefined) return [u];   /* never: a split text has a first line */
   const corner = rows && typeof u.extent.range === "string" ? /:\$?([A-Za-z]{1,3})\$?\d+$/.exec(u.extent.range) : null;
-  const lastCol = corner ? corner[1].toUpperCase() : null;
+  const col = corner ? corner[1] : undefined;
+  const lastCol = col ? col.toUpperCase() : null;
   /** @type {TextUnit[]} */
   const blocks = [];
   /** @type {string[]} */
@@ -2314,9 +2327,9 @@ function sheetBlocks(u, sheet) {
                   ...(first > 0 ? { leadWords: wordsIn(head) } : undefined) });
     cur = []; size = 0;
   };
-  for (let i = 0; i < lines.length; i++) {
+  for (const [i, line] of lines.entries()) {
     const budget = CAPTURE_TEXT_UNIT_CAP - (i > 0 ? head.length + 1 : 0);
-    const l = lines[i].length > budget ? lines[i].slice(0, budget) : lines[i];   /* a single row over the cap stays one cut row, flagged */
+    const l = line.length > budget ? line.slice(0, budget) : line;   /* a single row over the cap stays one cut row, flagged */
     if (cur.length && size + l.length + 1 > budget) { flush(i); first = i; }
     if (!cur.length) first = i;
     cur.push(l); size += l.length + 1;
@@ -2373,19 +2386,20 @@ function sheetPlan(u) {
  * @param {TextUnit} u
  * @param {SheetOfText | undefined} sheet
  * @param {SheetPlan} plan
- * @param {number} k
+ * @param {PlannedBlock} b the planned block, one of `plan.blocks`
  * @param {number} seq
  * @returns {TextUnit}
  */
-function sheetBlockAt(u, sheet, plan, k, seq) {
-  const b = plan.blocks[k], cap = CAPTURE_TEXT_UNIT_CAP;
+function sheetBlockAt(u, sheet, plan, b, seq) {
+  const cap = CAPTURE_TEXT_UNIT_CAP;
   const head = u.text.slice(0, plan.headLen);
   if (plan.rows === undefined)   /* checked once for the sheet, at its first block */
     plan.rows = sheet && Array.isArray(sheet.lineRows) && sheet.lineRows.length === plan.lines
       && sheet.lineRows.every(Number.isInteger) ? sheet.lineRows : null;
   const rows = plan.rows;
   const corner = rows && typeof u.extent.range === "string" ? /:\$?([A-Za-z]{1,3})\$?\d+$/.exec(u.extent.range) : null;
-  const lastCol = corner ? corner[1].toUpperCase() : null;
+  const col = corner ? corner[1] : undefined;
+  const lastCol = col ? col.toUpperCase() : null;
   const lines = u.text.slice(b.from, b.to).split("\n").map((l, j) => {
     const budget = b.first + j > 0 ? cap - plan.headLen - 1 : cap;
     return l.length > budget ? l.slice(0, budget) : l;
@@ -2419,7 +2433,7 @@ function pieceUnitPlan(given, base = allUnitsOf(given) || []) {
       const sp = sheetPlan(u);
       if (sp) {
         const first = entries.length;
-        sp.blocks.forEach((b, k) => push(b.bytes, null, () => sheetBlockAt(u, sheets[u.seq], sp, k, first + k), { sheet: u, sheetAt: sheets[u.seq], plan: sp, first: b.first }));
+        sp.blocks.forEach((b, k) => push(b.bytes, null, () => sheetBlockAt(u, sheets[u.seq], sp, b, first + k), { sheet: u, sheetAt: sheets[u.seq], plan: sp, first: b.first }));
         continue;
       }
       parts = sheetBlocks({ ...u, extent: { ...u.extent, range: u.extent.range } }, sheets[u.seq]);
@@ -2439,15 +2453,26 @@ function pieceUnitPlan(given, base = allUnitsOf(given) || []) {
   return unitPlanOf(entries);
 }
 /* A plan over entries `{bytes, unit, make?}`: `n`, the bytes of unit `k`, unit `k` (built once), the bytes of the units before `k`. */
-/* `entries` is left unstated (the decision "A conversion leaves unstated what a provider cannot yet take"): a unit not yet built
-   has its `make`, which the code knows and the checker cannot see, so stating it would refuse `entries[k].make()`. */
-/** @returns {UnitPlan} */
+/* A unit not yet built has its `make`. An entry past the list, or one with neither a unit nor a `make`, is never asked for: it
+   throws the TypeError reading it threw before these were checked. */
+/** @param {PlanEntry[]} entries @returns {UnitPlan} */
 function unitPlanOf(entries) {
+  /** @param {number} k @returns {PlanEntry} */
+  const at = (k) => {
+    const e = entries[k];
+    if (!e) throw new TypeError(`no unit ${k} in the plan`);
+    return e;
+  };
   return { n: entries.length,
-           sizeAt: (k) => entries[k].bytes,
-           unitAt: (k) => (entries[k].unit ??= entries[k].make()),
-           metaAt: (k) => entries[k].meta,
-           bytesBefore: (upto) => { let n = 0; for (let k = 0; k < upto; k++) n += entries[k].bytes; return n; } };
+           sizeAt: (k) => at(k).bytes,
+           unitAt: (k) => {
+             const e = at(k);
+             if (e.unit) return e.unit;
+             if (!e.make) throw new TypeError(`unit ${k} has no make`);
+             return (e.unit = e.make());
+           },
+           metaAt: (k) => at(k).meta,
+           bytesBefore: (upto) => { let n = 0; for (let k = 0; k < upto; k++) n += at(k).bytes; return n; } };
 }
 /** @param {TextUnit[]} list @returns {UnitPlan} */
 const unitPlanOfList = (list) => unitPlanOf(list.map((unit) => ({ bytes: utf8Length(unit.text), unit })));
@@ -2515,7 +2540,8 @@ function rangePieceAnswer(i2text, { sha, from, count, total, budget, maxUnits })
   const all = (allUnitsOf(i2text) || []).flatMap((u) => chunkedUnit({ ...u, seq: /** @type {number} the page `allUnitsOf` wrote (R2: this module's own unit) */ (u.extent.page) }));   /* R47: a page over the cap as its chunks */
   const plan = unitPlanOfList(all);
   const p = listPiece(plan, { i: 0, budget, maxUnits });
-  const next = p.more ? /** @type {number} the page `allUnitsOf` wrote (R2: this module's own unit) */ (all[p.next].extent.page) : from + count;
+  const nextUnit = p.more ? all[p.next] : undefined;   /* a piece with more names the unit it stopped at */
+  const next = nextUnit ? /** @type {number} the page `allUnitsOf` wrote (R2: this module's own unit) */ (nextUnit.extent.page) : from + count;
   const more = next > from && next < total;   /* R46: a range that advanced nothing is never `more` */
   let words = 0;
   for (const u of p.units) words += wordsOfUnit(u);
@@ -2536,12 +2562,12 @@ function textPieceAnswer(visible, { html, sha, cursor, budget, maxUnits }) {
   if (cursor != null) {
     const r = textCursorIn(cursor, { sha, chars: visible.length });
     if (r.refused) return r;
-    if (r.at.o > 0 && !/\s/.test(visible[r.at.o - 1])) return refusal(CURSOR_MISMATCH, "reading-pipeline.index.bytes_not_held");
+    if (r.at.o > 0 && !/\s/.test(visible.charAt(r.at.o - 1))) return refusal(CURSOR_MISMATCH, "reading-pipeline.index.bytes_not_held");
     at = r.at;
   }
   const p = textPiece(visible, { html, at, budget, maxUnits });
   const cur = p.more ? b64({ v: 1, s: sha, k: "t", c: visible.length, ...p.at }) : null;
-  const through = p.more ? utf8Length(visible.slice(0, p.at.o)) : utf8Length(visible);
+  const through = p.more && p.at ? utf8Length(visible.slice(0, p.at.o)) : utf8Length(visible);   /* a piece with more has its `at` */
   let words = 0;
   for (const u of p.units) words += wordsOfUnit(u);
   return { units: p.units, grain: p.grain, at: p.at,
@@ -2629,6 +2655,12 @@ export function rangeSource(evidence, doc) {
   };
   return { size, readRange, reads };
 }
+/* `e && e.message || e`: the message of a caught object (or function) that has one, else the value itself (R2: a value this module caught) */
+/** @param {unknown} e @returns {unknown} */
+function messageOrSelf(e) {
+  const message = (typeof e === "object" || typeof e === "function") && e !== null && "message" in e ? e.message : undefined;
+  return message || e;
+}
 /**
  * A part the document states by its digest and its bytes: `p && typeof p.sha256 === "string" && natural(p.bytes)`, as a filter reads it
  * (R2: the document is an argument of this module's own item).
@@ -2654,7 +2686,7 @@ const PLAN_HEAD = 1024 * 1024, PLAN_TAIL = 64 * 1024;
 /** @type {{readonly [kind: string]: string}} */
 const MODE_OF = { pdf: "pages", jpeg: "pages", png: "pages", csv: "rows", tsv: "rows", xlsx: "rows", ods: "rows",
                   text: "windows", json: "windows", xml: "windows", html: "windows" };
-/** @type {{readonly [kind: string]: string[]}} */
+/** @type {{readonly [kind: string]: [string, string]}} */
 const BOUND_ROW_OF = { text: ["text", "bytes"], html: ["text", "bytes"], undetermined: ["text", "bytes"], csv: ["csv", "bytes"],
                        tsv: ["tsv", "bytes"], json: ["json", "bytes"], xml: ["xml", "bytes"] };
 /* R45: `plan(source, {declared, name})` reads a head range and a tail range and the declared size, no body: `kind` detected from
@@ -2723,16 +2755,17 @@ const LENIENT_UTF8 = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true })
 
 /* The bytes [offset, offset + length) of a held object, or null when it is not held. A store that ignored the range and gave the
    whole object is cut here. `size` is the object's own, or null when the store did not say. */
-/* `evidence` is left unstated (the decision "A conversion leaves unstated what a provider cannot yet take"): a caller may hand
-   null (the CSV cursor's, whose throw its caller catches), which `evidence.get` throws on, and stating it so would refuse the
-   read the code relies on. */
+/* A caller may hand no store (the CSV cursor's, whose throw its caller catches): that throws the TypeError reading `evidence.get`
+   threw before it was checked. */
 /**
+ * @param {ReadStore | null} evidence
  * @param {unknown} digest
  * @param {number} offset
  * @param {number} length
  * @returns {Promise<HeldRange | null>}
  */
 async function rangeBytes(evidence, digest, offset, length) {
+  if (!evidence) throw new TypeError("no store to read a range from");
   /** @type {EvidenceObject | null} */
   const o = await evidence.get(digest, { range: { offset, length: Math.max(1, length) } });
   if (!o) return null;
@@ -2797,8 +2830,9 @@ async function textWindowCursorOf(evidence, { sha, bytes, text, whole, at, throu
    the bytes of a decoded string. */
 const SINGLE_BYTE = /^(?:windows-125\d|iso-8859-\d+|ibm\d+|cp\d+|macintosh|koi8-[ru]|x-mac-cyrillic)$/;
 /** @type {WindowAdapter} */
-const A_UTF8 = { pre: 4, startOk: (b, pre) => (b[pre] & 0xc0) !== 0x80, lenient: (x) => LENIENT_UTF8.decode(x), decode: (x) => FATAL_UTF8.decode(x),
-  end: (b, pre, len) => { let i = len - 1; while (i > 0 && (b[pre + i] & 0xc0) === 0x80) i--; const lead = b[pre + i], need = lead < 0x80 ? 1 : lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1; return i + need > len ? i : len; },
+/* a byte past the window's end reads as 0 (`undefined & m` is 0, so each `?? 0` below answers as the read did) */
+const A_UTF8 = { pre: 4, startOk: (b, pre) => ((b[pre] ?? 0) & 0xc0) !== 0x80, lenient: (x) => LENIENT_UTF8.decode(x), decode: (x) => FATAL_UTF8.decode(x),
+  end: (b, pre, len) => { let i = len - 1; while (i > 0 && ((b[pre + i] ?? 0) & 0xc0) === 0x80) i--; const lead = b[pre + i] ?? 0, need = lead < 0x80 ? 1 : lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1; return i + need > len ? i : len; },
   bytes: (str) => utf8Length(str) };
 /** @param {string | null | undefined} en @returns {boolean} */
 export const windowEncodable = (en) => !en || en === "utf-8" || en === "us-ascii" || en === "utf-16le" || en === "utf-16be" || SINGLE_BYTE.test(en);
@@ -2809,7 +2843,7 @@ function adapterFor(en) {
   if (en === "utf-16le" || en === "utf-16be") {
     const le = en === "utf-16le";
     return { pre: 2, startOk: (b, pre, c) => (c.ob - c.bm) % 2 === 0, lenient: (x) => td.decode(x), decode: (x) => td.decode(x),
-      end: (b, pre, len) => { let e = len - (len % 2); if (e >= 2 && ((le ? b[pre + e - 1] : b[pre + e - 2]) & 0xfc) === 0xd8) e -= 2; return e; }, bytes: (str) => str.length * 2 };
+      end: (b, pre, len) => { let e = len - (len % 2); if (e >= 2 && (((le ? b[pre + e - 1] : b[pre + e - 2]) ?? 0) & 0xfc) === 0xd8) e -= 2; return e; }, bytes: (str) => str.length * 2 };
   }
   return { pre: 1, startOk: () => true, lenient: (x) => td.decode(x), decode: (x) => td.decode(x), end: (b, pre, len) => len, bytes: (str) => str.length };
 }
@@ -2841,18 +2875,21 @@ function openRunPiece(region, { c, complete, room, maxUnits, room0 }) {
   /* a cursor of a run's start that names a chunk already given (`r`) skips those chunks; one inside a run (`md`) begins at its chunk and numbers on from `r` */
   const skip = c.md ? 0 : Math.min(c.r || 0, usable.length), base = c.md ? c.r : 0;
   let used = lead, k = skip, ld = c.md ? c.ld === 1 : false;
-  for (let i = 0; i < skip; i++) used += usable[i].length;
+  for (const skipped of usable.slice(0, skip)) used += skipped.length;
   for (; k < usable.length; k++) {
-    const size = utf8Length(usable[k]) + ACQUIRE_TEXT_UNIT_ENVELOPE;
+    const piece = usable[k];
+    if (piece === undefined) break;   /* never: k is below the count */
+    const size = utf8Length(piece) + ACQUIRE_TEXT_UNIT_ENVELOPE;
     if (!fits(units, size, room, maxUnits)) break;
     room -= size;
-    const lead1 = (k === 0 ? ld : continuesWord(usable[k - 1], usable[k])) ? 1 : 0;
-    units.push(withOwnWords(unitOf(c.p, chunks.length > 1 || c.md ? base + k : null, c.q + units.length, usable[k]), lead1));
-    used += usable[k].length;
+    const prev = k > 0 ? usable[k - 1] : undefined;
+    const lead1 = (k === 0 ? ld : prev !== undefined && continuesWord(prev, piece)) ? 1 : 0;
+    units.push(withOwnWords(unitOf(c.p, chunks.length > 1 || c.md ? base + k : null, c.q + units.length, piece), lead1));
+    used += piece.length;
   }
   const done = complete && k === usable.length;
-  const next = chunks[k];
-  const carry = k > 0 && next !== undefined ? continuesWord(usable[k - 1], next) : ld;
+  const next = chunks[k], before = k > 0 ? usable[k - 1] : undefined;
+  const carry = before !== undefined && next !== undefined ? continuesWord(before, next) : ld;
   return { units, used: done ? region.length : used, done, runs: base + k, ld: carry, room };
 }
 /* A later piece of a text read as text, from the window the cursor names. R50 (fix round 9, G131i): a run with no separator in the window is read in
@@ -2899,7 +2936,7 @@ async function textWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes 
     if (!A.startOk(b, pre, c)) return mismatch();
     if (c.ob > c.bm && !mid) {
       const before = A.lenient(b.subarray(0, pre));
-      if (!before.length || !/\s/.test(before[before.length - 1])) return mismatch();
+      if (!before.length || !/\s/.test(before.charAt(before.length - 1))) return mismatch();
     }
     const eof = c.ob + len >= c.n;
     let end = len;   /* a window not at the end of the object may cut a character: it ends at the one before */
@@ -2940,7 +2977,7 @@ async function textWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes 
     const all = pc ? [...units, ...pc.units] : units;
     let words = 0; for (const u of all) words += wordsOfUnit(u);
     /* where the next piece begins: inside the text the piece stopped in, else after the last whole run (the tail run begins it), else the end */
-    const at = pc && pc.more ? { c: pos + pc.at.o, p: pc.at.p, q: pc.at.q, r: pc.at.r }
+    const at = pc && pc.more && pc.at ? { c: pos + pc.at.o, p: pc.at.p, q: pc.at.q, r: pc.at.r }
       : { c: stopped && !pc ? pos : Math.max(pos, upto), p: pc ? pc.para : p, q: pc ? pc.seq : q, r: 0 };
     const more = stopped || (pc && pc.more) || !eof;
     const ob = more ? c.ob + A.bytes(vis.slice(0, at.c)) : c.n;
@@ -3009,7 +3046,7 @@ async function csvWindowCursorIn(evidence, { sha, whole, size, i2text: given, me
   if (!sheet || !Array.isArray(sheet.lineRows) || sheet.lineRows.length !== lines || !sheet.lineRows.every(Number.isInteger)) return null;
   if (!u || !u.extent || u.extent.kind !== "sheet-range" || typeof u.extent.sheet !== "string" || typeof u.extent.range !== "string") return null;
   const L = meta.first, row = sheet.lineRows[L];
-  if (!(L > 0) || !(row >= 1)) return null;
+  if (!(L > 0) || row === undefined || !(row >= 1)) return null;
   let f = L;
   while (f > 0 && sheet.lineRows[f - 1] === row) f--;
   const corner = /:\$?([A-Za-z]{1,3})\$?\d+$/.exec(u.extent.range);
@@ -3040,7 +3077,7 @@ async function csvWindowCursorIn(evidence, { sha, whole, size, i2text: given, me
   }
   if (target === null || he === null) return null;
   return windowCursor(sha, { m: "c", n: size, ob: target, rw: row, li: L, sk: L - f, bi: next, rt: read, tt: total, he, hr, dl,
-                             lr: meta.plan.longRow ? 1 : 0, lc: corner ? corner[1].toUpperCase() : "", rg: u.extent.range, sh: u.extent.sheet });
+                             lr: meta.plan.longRow ? 1 : 0, lc: corner && corner[1] ? corner[1].toUpperCase() : "", rg: u.extent.range, sh: u.extent.sheet });
 }
 
 /* A later piece of a CSV, from the window the cursor names: the blocks R41 makes of the sheet's lines, built from the lines of the
@@ -3089,9 +3126,11 @@ async function csvWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes }
   /** @returns {TextUnit} */
   const build = () => {
     /* the sheet's first block begins at its first line, the header, and repeats nothing (sheetBlocks' own rule) */
-    const lead = first.line > 0;
+    const from = first;
+    if (!from) throw new TypeError("a block of the csv window has no first line");   /* never: a block is built only with lines */
+    const lead = from.line > 0;
     const text = lead ? `${headLine}\n${cur.join("\n")}` : cur.join("\n");
-    const range = ro ? `A${first.row}:${letterOf(cols)}${last}` : c.lc ? `A${first.row}:${c.lc}${last}` : c.rg;
+    const range = ro ? `A${from.row}:${letterOf(cols)}${last}` : c.lc ? `A${from.row}:${c.lc}${last}` : c.rg;
     /** @type {TextUnit} */
     const unit = { extent: { kind: "sheet-range", sheet: c.sh, range }, seq, text, kind: "body", lineRows: lead ? [1, ...curRows] : [...curRows],
                    ...(c.lr ? { truncated: true } : undefined) };
@@ -3132,6 +3171,7 @@ async function csvWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes }
     let end = null;
     /** @type {number[] | null} */
     let starts = null;
+    /** @type {Uint8Array | null} */
     let region = null;
     for (let want = windowBytes; end === null; want *= 2) {
       const aim = Math.max(start + want, withHead ? 0 : c.he);
@@ -3150,13 +3190,16 @@ async function csvWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes }
       if (at !== undefined) { end = at; starts = [start, ...bounds.filter((b) => b < at)]; region = got.bytes.subarray(0, at - start); }
       else if (atEnd) { end = c.n; eofSeen = true; starts = [start, ...bounds.filter((b) => b < c.n)]; region = got.bytes; }
     }
-    if (withHead && !head) {
-      const h = await rb(0, c.he);
-      if (!h || h.bytes.length !== c.he) return h ? mismatch() : { gone: true };
-      head = h.bytes;
-    }
+    if (starts === null || region === null) throw new Error("the csv window found no records");   /* never: the loop ends only with them */
     let input = region;
-    if (withHead) { input = new Uint8Array(head.length + region.length); input.set(head, 0); input.set(region, head.length); }
+    if (withHead) {
+      if (!head) {
+        const h = await rb(0, c.he);
+        if (!h || h.bytes.length !== c.he) return h ? mismatch() : { gone: true };
+        head = h.bytes;
+      }
+      input = new Uint8Array(head.length + region.length); input.set(head, 0); input.set(region, head.length);
+    }
     await yieldNow();   /* G82: the turn is given back before the entry's compute over the head and the chunk, and after it */
     /* K4868: the first piece of a read by range is handed the entry's answer over the head, which is the first chunk's bytes */
     const res = first0 && start === 0 && !withHead && region.length === first0.len ? first0.res : await entry.text(input, { inlineCellsMax: 0, yieldNow });
@@ -3167,22 +3210,26 @@ async function csvWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes }
     const rows = sheet.lineRows, all = rows.length ? sheet.text.split("\n") : [];
     if (all.length !== rows.length) throw new Error("the csv entry's lines and their rows differ for a window");
     if (headLine === null) {
-      if (!all.length) return mismatch();
-      headLine = all[0]; limit = cap - headLine.length - 1; headWords = wordsIn(headLine);
+      const top = all[0];
+      if (top === undefined) return mismatch();   /* no lines */
+      headLine = top; limit = cap - headLine.length - 1; headWords = wordsIn(headLine);
       if (limit < 1) return mismatch();
     }
     /* the lines of the chunk (the head's lines come first and are not the chunk's), each with where it is in the object */
     let prevJ = -1, inRec = 0;
     for (let t = 0; t < all.length && stop === null; t++) {
-      const rel = rows[t] - (withHead ? c.hr : 0);
+      const rowT = rows[t], lineT = all[t];
+      if (rowT === undefined || lineT === undefined) continue;   /* never: the lines and their rows are as many */
+      const rel = rowT - (withHead ? c.hr : 0);
       if (rel < 1) continue;
       const j = rel - 1;
-      if (j >= starts.length) throw new Error("the csv entry numbered a row past the window's records");
+      const offset = starts[j];
+      if (j >= starts.length || offset === undefined) throw new Error("the csv entry numbered a row past the window's records");
       inRec = j === prevJ ? inRec + 1 : 0; prevJ = j;
-      const at = { offset: starts[j], row: rowBase + j, line: lineIdx, inRec };
+      const at = { offset, row: rowBase + j, line: lineIdx, inRec };
       lineIdx++;
       if (skip > 0) { skip--; continue; }
-      if (!feed(all[t], at)) break;
+      if (!feed(lineT, at)) break;
     }
     rowBase += starts.length;
     start = end;
@@ -3196,11 +3243,12 @@ async function csvWindowTick(evidence, sha, c, { budget, maxUnits, windowBytes }
   if (stop === null && cur.length) emit(null);   /* the end of the sheet: its last block */
   let words = 0;
   for (const u of units) words += wordsOfUnit(u);
-  const more = stop !== null;
-  const read = ro && more ? stop.offset : c.rt + added;
+  const stopAt = stop;
+  const more = stopAt !== null;
+  const read = ro && stopAt ? stopAt.offset : c.rt + added;
   return { units,
            fields: { more,
-                     cursor: more ? windowCursor(sha, { m: "c", n: c.n, ob: stop.offset, rw: stop.row, li: stop.line, sk: stop.inRec, bi: seq, rt: read,
+                     cursor: stopAt ? windowCursor(sha, { m: "c", n: c.n, ob: stopAt.offset, rw: stopAt.row, li: stopAt.line, sk: stopAt.inRec, bi: seq, rt: read,
                                                         tt: c.tt, he: c.he, hr: c.hr, lr: c.lr, lc: c.lc, rg: c.rg, sh: c.sh, ...(natural(c.dl) ? { dl: c.dl } : undefined),
                                                         ...(ro ? { ro: 1, cn: cols, wr: c.wr + words } : undefined) }) : null,
                      read_through: more ? read : c.tt, total: c.tt },
@@ -3263,10 +3311,11 @@ async function csvRangedHead(evidence, doc, { recorded, declared }) {
   scanBoundaries(probe, 0, st, bounds);
   const i = bounds.findIndex((b) => b >= CSV_HEAD_BYTES);
   /* the first window (to the record boundary, and the slack beyond it that finds one) lies inside the probe, so the first piece reads nothing more */
-  if (i < 0 || bounds[i] >= src.size || bounds[i] + CSV_SLACK_BYTES > probe.length) return null;
+  const he = bounds[i];
+  if (i < 0 || he === undefined || he >= src.size || he + CSV_SLACK_BYTES > probe.length) return null;
   /** @type {PieceSource} */
   const cached = { size: src.size, readRange: async (o, n) => (natural(o) && natural(n) && o + n <= probe.length ? probe.subarray(o, o + n) : src.readRange(o, n)) };
-  return { src: cached, size: src.size, he: bounds[i], hr: i + 1, dl, head: probe.subarray(0, bounds[i]) };
+  return { src: cached, size: src.size, he, hr: i + 1, dl, head: probe.subarray(0, he) };
 }
 
 /* R50 (fix round 9, G131i; K4834): a text, JSON or XML larger than a whole read holds (`WHOLE_READ_MAX`) and within the text bound (`READ_BOUNDS` text, the standard's
@@ -3371,7 +3420,8 @@ function cleanTitle(s) {
 function firstElementInner(markup, names) {
   const open = new RegExp(`<(${names})(?=[\\s>/])((?:"[^"]*"|'[^']*'|[^'">])*)>`, "gi");
   for (let m = open.exec(markup); m; m = open.exec(markup)) {
-    if (m[2].endsWith("/")) continue;
+    const attrs = m[2];
+    if (attrs === undefined || attrs.endsWith("/")) continue;   /* the group always takes part: never undefined */
     const end = new RegExp(`</${m[1]}\\s*>`, "i").exec(markup.slice(open.lastIndex));
     if (end) return markup.slice(open.lastIndex, open.lastIndex + end.index);
   }
@@ -4279,12 +4329,12 @@ async function skipWindow(evidence, doc, cursor, windowBytes) {
     through = c.i + 1; total = c.n;
   } else if (c.k === "w" && c.m === "t" && natural(c.n) && natural(c.ob) && c.ob < c.n && natural(c.bm)) {
     /* a text's window: the next begins at the character after this window's bytes, inside a run (`md`), so its lines are not numbered on from here */
-    let ob = Math.min(c.n, c.ob + (Number.isInteger(windowBytes) && windowBytes > 0 ? windowBytes : WINDOW_BYTES));
+    let ob = Math.min(c.n, c.ob + (typeof windowBytes === "number" && Number.isInteger(windowBytes) && windowBytes > 0 ? windowBytes : WINDOW_BYTES));
     if (ob < c.n) {
       const src = c.ro === 1 ? rangeSource(evidence, doc) : null;
       const got = src ? await src.readRange(ob, 4) : (await rangeBytes(evidence, sha, ob, 4))?.bytes;
       if (!(got instanceof Uint8Array)) return null;
-      let i = 0; while (i < got.length && (got[i] & 0xc0) === 0x80) i++;
+      let i = 0; while (i < got.length && ((got[i] ?? 0) & 0xc0) === 0x80) i++;
       ob += i;
     }
     if (ob < c.n) { const { v, k, s: ignored, ...rest } = c; next = windowCursor(sha, { ...rest, ob, md: 1, r: (c.r || 0) + 1, ld: 0 }); }
@@ -4293,11 +4343,13 @@ async function skipWindow(evidence, doc, cursor, windowBytes) {
     /* a CSV window: the next begins at the first row boundary at or after the window's bytes (the quote state scanned from the window's start, which is a row's), the dialect
        kept in the cursor; the bytes that were not read are stated as a range, and the rows after it numbered on from the next row read */
     const src = c.ro === 1 ? rangeSource(evidence, doc) : null;
-    const win = Number.isInteger(windowBytes) && windowBytes > 0 ? windowBytes : WINDOW_BYTES;
+    const win = typeof windowBytes === "number" && Number.isInteger(windowBytes) && windowBytes > 0 ? windowBytes : WINDOW_BYTES;
     const want = Math.min(c.n, c.ob + win);
     let ob = c.n;
     if (want < c.n) {
-      const st = newScan(c.dl), bounds = [];
+      const st = newScan(c.dl);
+      /** @type {number[]} */
+      const bounds = [];
       for (let take = win + CSV_SLACK_BYTES; ob === c.n; take *= 2) {
         const len = Math.min(take, c.n - c.ob);
         const got = src ? await src.readRange(c.ob, len) : (await rangeBytes(evidence, sha, c.ob, len))?.bytes;
@@ -4350,7 +4402,7 @@ export async function read(document, { evidence = null, env = {}, storeName = "b
                                           unitsBudget, ocrInvocations, killedPages, stampUnit,
                                           pieces: cursor === undefined ? null : { cursor, maxUnits, rangePages, windowBytes } }); }
   catch (e) {
-    const reading = failed(document, null, localize("reading-pipeline.index.reading_not_composed", "the reading could not be composed ({detail}), so nothing is claimed about this document's text; it is a failed reading, never an emptied document", { detail: String(String(e && e.message || e).slice(0, 200)) }), { failure: FAILURE_TRANSIENT });
+    const reading = failed(document, null, localize("reading-pipeline.index.reading_not_composed", "the reading could not be composed ({detail}), so nothing is claimed about this document's text; it is a failed reading, never an emptied document", { detail: String(String(messageOrSelf(e)).slice(0, 200)) }), { failure: FAILURE_TRANSIENT });
     reading.metadata = null;   /* R28: no entry's answer reached the reading */
     reading.provenance = await readingProvenance({ text: null, planeVersion });
     out = { reading };
@@ -4490,7 +4542,12 @@ export async function bytesOf(evidence, doc, { kind = null, textual = false } = 
   /* the store is asked only when the document states no size */
   const held = wholeSha && total === null ? await sizeHeld(evidence, wholeSha) : null;
   if (held !== null && held > WHOLE_READ_MAX) return tooBig(held);
-  if (!parts) { const b = await whole(doc.capture.sha256); return b ? { bytes: b, whole: true } : { bytes: b }; }
+  if (!parts) {
+    const capture = doc.capture;
+    if (!capture) throw new TypeError("the document states no capture");   /* the TypeError reading `doc.capture.sha256` threw: the caller marks it transient */
+    const b = await whole(capture.sha256);
+    return b ? { bytes: b, whole: true } : { bytes: b };
+  }
   /* R2 (T51 fix round 2, C5): the whole object held under the document's fingerprint is read first; parts are
      assembled, and bounded, only when none is held. */
   const got = wholeSha ? await whole(wholeSha).catch(() => null) : null;
@@ -4761,7 +4818,9 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
   /** @type {TextCounts | null} */
   let heldCounts = null;
   let joinedDropped = false;
-  let pieceInfo = null, pieceWords = null, rangeScope = null, pieceBase = null;
+  let pieceInfo = null, pieceWords = null, pieceBase = null;
+  /** @type {{from: number, count: number, total: number, to?: number} | null} the pages a PDF read by range reads (G26) */
+  let rangeScope = null;
   let ranged_replaced = 0;   /* R51, R49: the replacement characters the windows of a page read by range decoded */
   let textParas = null;   /* R63: the paragraphs the text numbers (`para` takes 0..n-1); null where this answer does not hold the whole text */
 
@@ -4803,7 +4862,12 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       pieceInfo = { ...p.fields, piece: { ...p.piece, units_total: tot.units } };
       pieceWords = { words_total: tot.words, words_read: p.piece.words };
       }
-    } else ({ textUnits, textUnitsOverBound, textUnitsSkipped, paragraphCount: textParas } = textUnitsOfText(text, { html: fmt === "html", budget: unitsBudget }));
+    } else {
+      const t = textUnitsOfText(text, { html: fmt === "html", budget: unitsBudget });
+      ({ textUnits, textUnitsOverBound, textUnitsSkipped } = t);
+      /* a text with no paragraph count has no units (`textUnitsOfText`'s first answer), so no extent reads it */
+      textParas = t.paragraphCount ?? null;
+    }
     /* R34: the title, read from the markup R32's units drop; null for any text that is not HTML. A reader that throws
        gives a failed reading, which carries none. */
     const title = fmt === "html" ? titleOfHtml(text) : null;
@@ -4829,7 +4893,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
         reading = {
           content_type: docType.type.key, reader_version: docType.type.version ?? null,
           read_from_text: true, found: false, entities: [], facts: {}, at: retrieved,
-          basis: word("reading-pipeline.why.reader_parse_document", { key: String(docType.type.key), entry: String(String(e && e.message || e)) }),
+          basis: word("reading-pipeline.why.reader_parse_document", { key: String(docType.type.key), entry: String(String(messageOrSelf(e))) }),
           failure: FAILURE_FINAL,   /* R37: the content type's reader threw over this text; it throws again */
         };
       }
@@ -4898,7 +4962,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
     if (ranged && ranged.list) ranged = null;
     try {
       let st = null;
-      if (ranged) {
+      if (ranged && pieceAsk) {   /* `pieceAsk` is never null here: a range cursor is read only in pieces */
         const ask = { from: ranged.from, count: pieceAsk.rangePages, maxBytes: PDF_RANGE_BYTES };
         let open = held;
         if (!open) {
@@ -4913,7 +4977,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
           ranged = null;
         } else if (open) openedPdf = open;
       }
-      if (ranged) {
+      if (ranged && pieceAsk) {   /* `pieceAsk` is never null here, as above */
         bytes = null;
         if (st && st.ok && ranged.n !== null && st.pages !== ranged.n) return refuse(CURSOR_MISMATCH, "reading-pipeline.index.bytes_not_held");
         if (!(st && st.ok)) refusal = refusalOf(st);
@@ -4992,8 +5056,9 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       /* R46 (G129a): the range moved as far as the pages it carries, not as far as it asked; one that carries none ends stated: a
          file needing a user password `PASSWORD_REQUIRED` (pdf-worker's marker), an encrypted one tier 2 could not open `ENCRYPTED` */
       if (rangeScope) {
+        const { from: scopeFrom, total: scopeTotal } = rangeScope;
         const carried = new Set((i2text && "pages" in i2text && Array.isArray(i2text.pages) ? i2text.pages : []).map((x) => x && x.page)
-          .filter((pg) => Number.isInteger(pg) && pg >= rangeScope.from && pg < rangeScope.total));
+          .filter((pg) => Number.isInteger(pg) && pg >= scopeFrom && pg < scopeTotal));
         let last = -1;
         for (const pg of carried) if (pg > last) last = pg;
         rangeScope.count = Math.max(rangeScope.count, carried.size ? last + 1 - rangeScope.from : 0);
@@ -5021,9 +5086,10 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       if (transcription && i2text) {
         const t4 = await tier4Extend(transcription, { sha, storeName, i2text, wiredTier,
           chain: chain || layerChainFor(i2text, { tier: wiredTier, container: fmt }) });
-        if (t4.filled.length) {
+        const t4engine = t4.engine;
+        if (t4.filled.length && t4engine) {   /* a filled page always has its engine (`tier4Extend`) */
           i2text = t4.i2text; chain = t4.chain; wiredTier = t4.wiredTier;
-          aiRead = { pages: t4.filled, engine: t4.engine.engine, version: t4.engine.version, label: AI_READING_LABEL };
+          aiRead = { pages: t4.filled, engine: t4engine.engine, version: t4engine.version, label: AI_READING_LABEL };
         }
         if (t4.aiNote) ocrNote = ocrNote ? `${ocrNote}; ${t4.aiNote}` : t4.aiNote;
       }
@@ -5116,7 +5182,11 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
               .filter(Boolean).join(" — "), { failure: memberDown || ocrLeft ? FAILURE_TRANSIENT : FAILURE_FINAL }) };
       /* R35: a reading with text units counts its words. */
       if (textUnits && !rangeScope && piecesOn) await breathe(objLen);
-      if (textUnits) Object.assign(reading, rangeScope || rangedCsv ? { words_total: null, words_read: pieceInfo.piece.words } : textWordsFor(i2text, textUnits, pieceBase ? { all: pieceBase } : undefined));
+      if (textUnits) {
+        const byRange = !!(rangeScope || rangedCsv);
+        if (byRange && !pieceInfo) throw new TypeError("a reading by range has no piece");   /* the TypeError reading `pieceInfo.piece` threw */
+        Object.assign(reading, byRange && pieceInfo ? { words_total: null, words_read: pieceInfo.piece.words } : textWordsFor(i2text, textUnits, pieceBase ? { all: pieceBase } : undefined));
+      }
       /* R37 (D4): a reading that read nothing says whether it can be read again: a member that was down is a cause outside
          the document, anything else is the document's own. */
       if (!wired || !wired.determined) reading.failure = memberDown || ocrLeft ? FAILURE_TRANSIENT : FAILURE_FINAL;   /* R55: pages owed are read later */
@@ -5134,7 +5204,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       /* R29: the pages the AI read, labeled as its reading. */
       if (aiRead) reading.ai_transcription = aiRead;
       /* R12: never zero. */
-      reading.page_count = Number.isInteger(pageCount) && pageCount > 0 ? pageCount : null;
+      reading.page_count = typeof pageCount === "number" && Number.isInteger(pageCount) && pageCount > 0 ? pageCount : null;
       /* N100 (R12): the boxes under the count's rule: present where it is, null where no box was read. */
       reading.page_boxes = pageBoxes;
       /* R62: what the structure read repaired reaches the reading; a sound file lists none (the key is absent) */
@@ -5148,7 +5218,7 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
       if (openedPdf !== null && openedPdf.sha === sha) openedPdf = null;
       /* R37 (G133c): a throw on the file's own bytes is the document's, final with its reason (it throws again); only the open
          document lost between ticks is a cause outside it */
-      reading = failed(doc, classify().docType, localize("reading-pipeline.index.entry_not_read_bytes", "the {fmt} entry could not read these bytes ({detail}), so nothing is claimed about its text", { fmt: String(fmt), detail: String(String(e && e.message || e).slice(0, 200)) }), { failure: heldOpenLost ? FAILURE_TRANSIENT : FAILURE_FINAL, page_count: null, page_boxes: null, container_extent: null });
+      reading = failed(doc, classify().docType, localize("reading-pipeline.index.entry_not_read_bytes", "the {fmt} entry could not read these bytes ({detail}), so nothing is claimed about its text", { fmt: String(fmt), detail: String(String(messageOrSelf(e)).slice(0, 200)) }), { failure: heldOpenLost ? FAILURE_TRANSIENT : FAILURE_FINAL, page_count: null, page_boxes: null, container_extent: null });
       textUnits = null; textUnitsOverBound = 0; textUnitsSkipped = null; classifiedText = null; emitted = null; heldCounts = null; joinedDropped = false;
     }
   } else {
@@ -5213,12 +5283,8 @@ async function readInner(doc, { evidence, env, storeName, view, planeVersion, li
  * @typedef {{readonly ok: true, readonly cells?: unknown, readonly rows?: unknown, readonly next_row?: unknown, readonly [member: string]: unknown}
  *   | {readonly ok: false, readonly reason: string, readonly failure?: unknown, readonly why?: unknown, readonly [member: string]: unknown}} CellsAnswer
  */
-/* `evidence` is left unstated (decision "A conversion leaves unstated what a provider cannot yet take"): the code answers
-   `bytes_not_held` for a null store only by catching the TypeError `bytesOf` meets at `evidence.get` (R44), so stating
-   `ReadStore | null` would be refused until a run-time change guards it; stating `ReadStore` alone would refuse the test of
-   that answer. A store `read` is handed (`ReadStore`) is what callers pass. */
 /**
- * @param evidence the store, left unstated (above)
+ * @param {ReadStore | null | undefined} evidence the store `read` is handed (`record-core.evidenceStore`'s), or none: none answers `bytes_not_held`, transient (R44)
  * @param {ReadDocument | null | undefined} doc
  * @param {CellsAsk} [ask]
  * @returns {Promise<CellsAnswer>}
@@ -5228,6 +5294,7 @@ export async function cellsInRange(evidence, doc, { format, sheet, fromRow, toRo
     const entry = typeof format === "string" && format ? getFormat(format) : null;
     if (!entry || typeof entry.cellsIn !== "function")
       return { ok: false, reason: CELLS_NOT_INTERPRETABLE };
+    if (!evidence) return { ok: false, reason: BYTES_NOT_HELD, failure: FAILURE_TRANSIENT };
     /** @type {HeldBytes} */
     let got;
     try {
@@ -5251,6 +5318,6 @@ export async function cellsInRange(evidence, doc, { format, sheet, fromRow, toRo
     if (out.ok === false && !("reason" in out && typeof out.reason === "string")) return { ...out, reason: "why" in out && typeof out.why === "string" ? out.why : CELLS_NOT_INTERPRETABLE };
     return out;
   } catch (e) {
-    return { ok: false, reason: CELLS_NOT_INTERPRETABLE, why: String(e && e.message || e).slice(0, 200) };
+    return { ok: false, reason: CELLS_NOT_INTERPRETABLE, why: String(messageOrSelf(e)).slice(0, 200) };
   }
 }
