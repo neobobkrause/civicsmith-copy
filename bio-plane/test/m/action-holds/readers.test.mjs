@@ -5,9 +5,11 @@
    publication); and the copy window's end (reconciliation R19; B5): these are the only registrations. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, actionMd, CP, received } from "./fixture.mjs";
+import { world, V, actionMd, CP, received, accepted, present } from "./fixture.mjs";
 import { actionHoldsOf } from "../../../src/action-holds/index.mjs";
 /** @import { HoldArgs } from "../../../src/action-holds/index.mjs" */
+/** @import { CaseDocumentFacts } from "../../../src/ratification/index.mjs" */
+/** @import { AttestingKey } from "../../../src/credentials/index.mjs" */
 import { doorbellOf } from "../../../src/doorbell/index.mjs";
 import * as rat from "../ratification/fixture.mjs";
 import { caseConclusionRowLines } from "../../../src/ratification/index.mjs";
@@ -16,6 +18,11 @@ import { word } from "../../../src/setup-words/index.mjs";
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c";
 const M = V("alice"), ALICE = V("alice"), BOB = V("bob"), CAROL = V("carol");
 const D = "CONF-2026-0001-determination";
+/* A stand-in short of a provider's stated kind, or a provider's answer read past its stated kind, as it is: its kind left
+   unstated until the provider takes what this file hands it (ARCH, PR 2039: a conversion leaves unstated what a provider
+   cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
 
 /* A world whose action A is in a project and B in none; each holds two received entries, A's both marked legal
    pressure and B's first. */
@@ -24,7 +31,9 @@ function ground() {
   const P = w.project("alice");
   w.action(A, [`project: ${P}`, ...received(2)]);
   w.action(B, received(2));
-  for (const [id, ord, kind] of [[A, 0, "legal"], [A, 1, "legal"], [B, 0, "legal"], [B, 1, "retaliation"]]) w.mark(id, ord, kind);
+  /** @type {[string, number, string][]} */
+  const marked = [[A, 0, "legal"], [A, 1, "legal"], [B, 0, "legal"], [B, 1, "retaliation"]];
+  for (const [id, ord, kind] of marked) w.mark(id, ord, kind);
   return { w, P, doorbell: doorbellOf(w.host) };
 }
 /** @param {string} target @param {number} ord @param {string} h @param {string} [author] */
@@ -46,7 +55,8 @@ test("R4 doorbell asks this module's reader: no hold, may clear; a place whose l
   assert.equal(w.h.holdInPlace(), false);
   /* a hold in place on A's entry 0: A is in a project, and no viewer is asked (one who sees nothing still holds it) */
   hold(w, A, 0, "in_place");
-  assert.equal(w.a.actionRead({ id: A, viewer: "nobody" }).reason, "NO_SUCH_ACTION", "invisible to this viewer (actions R106)");
+  const unseen = w.a.actionRead({ id: A, viewer: "nobody" });
+  assert.equal("reason" in unseen ? unseen.reason : undefined, "NO_SUCH_ACTION", "invisible to this viewer (actions R106)");
   const held = ask();
   assert.deepEqual([held.may, held.basis], [false, "action-holds reports a litigation hold in place"]);
   assert.equal(w.h.holdInPlace(), true);
@@ -128,13 +138,18 @@ test("R4 R10 R13 the copy window has ended (reconciliation R19; B5): actions reg
   const { w, doorbell } = ground();
   assert.match(doorbell.mayClearDiscarded().basis, /^action-holds reports/, "the doorbell reader is this module's");
   assert.equal(w.holdReaders.length, 1, "the ratification reader is this module's");
-  assert.equal((w.reg.holdReaders ?? []).length, 0, "actions registered none");
+  const registered = "holdReaders" in w.reg ? w.reg.holdReaders : undefined;
+  assert.equal(Array.isArray(registered) ? registered.length : registered ?? 0, 0, "actions registered none");
   assert.equal(typeof w.a.holdInPlace, "undefined", "actions holds no hold reader any more");
   const declared = Object.fromEntries(w.record.declaredTables().map((d) => [d.name, d.module]));
   assert.deepEqual(["action_pressure", "action_holds", "action_hold_projects", "hold_notices", "pressure_records"].map((t) => declared[t]),
     Array(5).fill("action-holds"));
   hold(w, A, 0, "in_place");
-  assert.deepEqual([doorbell.mayClearDiscarded().may, w.holdReaders[0].holdsOn({ project: w.h.holdsOf({ target: A, ord: 0, viewer: M }).holds[0].projects[0] }).held],
+  const may = doorbell.mayClearDiscarded().may;
+  const of = w.h.holdsOf({ target: A, ord: 0, viewer: M });
+  accepted(of);
+  const covered = present(present(present(of.holds[0]).projects)[0]);
+  assert.deepEqual([may, present(present(w.holdReaders[0]).holdsOn({ project: covered })).held],
     [false, true]);
   /** @param {string} module */
   const held = (module) => ({ registerReader: () => ({ ok: false, reason: "LISTENER_DECLARED", module }) });
@@ -205,12 +220,16 @@ test("R10 holdsOn answers R7's answer for one project read as the plane, whateve
   assert.deepEqual(on(P1), { held: true, since: "2026-09-28T12:00:00Z", recorded_by: ALICE }, "the earliest statement still in place");
   assert.deepEqual(on(P2), { held: true, since: "2026-09-28T12:00:00Z", recorded_by: ALICE });
   assert.deepEqual(on(P3), { held: true, since: "2026-09-28T12:01:00Z", recorded_by: CAROL }, "read as the plane, whatever the viewer");
-  assert.deepEqual(w.h.projectHolds({ projects: [P3], viewer: ALICE }).projects[0].held, null, "where a viewer's read says nothing");
+  const p3 = w.h.projectHolds({ projects: [P3], viewer: ALICE });
+  accepted(p3);
+  assert.deepEqual(present(p3.projects[0]).held, null, "where a viewer's read says nothing");
   for (const p of [P1, P2]) {
-    const { project, ...r7 } = w.h.projectHolds({ projects: [p], viewer: ALICE }).projects[0];
+    const read = w.h.projectHolds({ projects: [p], viewer: ALICE });
+    accepted(read);
+    const { project, ...r7 } = present(read.projects[0]);
     assert.deepEqual(on(p), r7, project);
   }
-  assert.deepEqual(Object.keys(on(P1)).sort(), ["held", "recorded_by", "since"]);
+  assert.deepEqual(Object.keys(present(on(P1))).sort(), ["held", "recorded_by", "since"]);
   const all = JSON.stringify([P1, P2, P3].map(on));
   for (const named of [A, B, C, "preserving", "a suit", "#0"]) assert.ok(!all.includes(named), `names no ${named}`);
   release(A, ALICE);
@@ -228,7 +247,7 @@ test("R10 holdsOn answers null when it cannot complete the read (no project name
   const reader = w.holdReaders[0];
   hold(A, ALICE);
   for (const args of [undefined, null, {}, { project: "" }, { project: "  " }, { project: 7 }, { project: null }, "PROJ"])
-    assert.equal(reader.holdsOn(args), null, JSON.stringify(args) ?? "undefined");
+    assert.equal(reader.holdsOn(unstated(args)), null, JSON.stringify(args) ?? "undefined");
   const hostile = new Proxy({}, { get() { throw new Error("no"); } });
   assert.doesNotThrow(() => reader.holdsOn(hostile));
   assert.equal(reader.holdsOn(hostile), null);
@@ -249,6 +268,9 @@ test("R10 holdsOn answers null when it cannot complete the read (no project name
 const Q1 = "INQ-2026-0001-first", CASE = "CASE-2026-0001";
 const OWN = { version: "first", claim: "the council approved it", falsifier: "f", falsifier_override: null,
               by: "member:alice", at: "2026-09-01T00:00:00Z" };
+/** The case document facts the test steers, with the attribution and signers it sets beside them.
+ *  @typedef {CaseDocumentFacts & {attribution: {reached: string[], legacy: string[], stated: string[], current: string[]},
+ *    signers: AttestingKey[]}} SteeredFacts */
 /** @param {{withHolds: boolean}} given */
 async function signing({ withHolds }) {
   const w = rat.world();
@@ -256,14 +278,16 @@ async function signing({ withHolds }) {
   w.member("alice", { signer: key });
   const P = w.project("Team", "alice");
   w.inquiry(Q1);
-  w.bv.conc.set(w.key(P, Q1), OWN);
+  w.bv.conc.set(w.key(P, Q1), unstated(OWN));
   const conc = w.r.caseConclusionFor(P, Q1, V("alice"), "open");
   const doc = rat.cleanCase({ caseId: CASE, edition: 1, project: P, members: [{ id: Q1, pin: w.sha(Q1) }] });
   const text = rat.fmText(doc, { raw: ["case_conclusions:", ...caseConclusionRowLines(Q1, conc)], body: rat.CASE_BODY });
-  const docSha = w.caseDoc(CASE, 1, text);
-  w.pub.facts.set(`${CASE}#1`, { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
-                                 attribution: { reached: [], legacy: [], stated: [], current: [] },
-                                 signers: w.credentials.attestingKeys(), memberBasis: null, priorCase: null });
+  const docSha = present(w.caseDoc(CASE, 1, text));
+  /** @type {SteeredFacts} */
+  const facts = { ok: true, doc: { case_id: CASE, edition: 1, doc_sha: docSha, text },
+                  attribution: { reached: [], legacy: [], stated: [], current: [] },
+                  signers: w.credentials.attestingKeys(), memberBasis: null, priorCase: null };
+  w.pub.facts.set(`${CASE}#1`, facts);
   const sig = await rat.signCase(key, CASE, 1, docSha);
   const scheduled = [];
   w.schedule.scheduleEdition = (a) => (scheduled.push(a), { ok: true, case: a.case, edition: a.edition, state: "waiting",
@@ -276,12 +300,13 @@ async function signing({ withHolds }) {
   let a = null, h = null;
   if (withHolds) {
     const { actionsOf } = await import("../../../src/actions/index.mjs");
-    a = actionsOf(w.host, { record: w.record, membership: w.membership, promotion: w.promotion,
-      ratification: null, retrieval: null, conformance: {}, doorbell: null, events: null, duties: null,
-      content: { captureFor: () => null }, now });
+    const deps = { record: w.record, membership: w.membership, promotion: w.promotion,
+      ratification: null, retrieval: null, conformance: unstated({}), doorbell: null, events: null, duties: null,
+      content: unstated({ captureFor: () => null }), now };
+    a = actionsOf(w.host, deps);
     h = actionHoldsOf(w.host, { record: w.record, membership: w.membership, ratification: w.r, doorbell: null, now });
   }
-  const entry = (checked) => ({ case: CASE, edition: 1, doc_sha: docSha, signature: sig, signer: "alice",
+  const entry = (checked) => unstated({ case: CASE, edition: 1, doc_sha: docSha, signature: sig, signer: "alice",
     delivered_by: "member:alice", at: { ...at, zone: "America/Halifax" }, publish_at: "2026-10-09T12:30:00.000Z",
     state: "waiting", checked });
   return { w, a, h, P, body, scheduled, entry };
@@ -289,15 +314,16 @@ async function signing({ withHolds }) {
 
 test("R10 against ratification R45 (M-T45-7, S1 §D 11): with no reader op=publishat answers SCHEDULE_UNCHECKABLE; with this module's reader registered it no longer does, checked records the holds it answers, and a hold placed since signing stops the scheduled publication", async () => {
   const none = await signing({ withHolds: false });
-  const refused = none.w.op("publishat", {}, none.body);
-  assert.equal(refused.reason, "SCHEDULE_UNCHECKABLE");
-  assert.match(refused.unreadable.map((u) => u.what).join(), /no hold reader is registered/);
+  const refused = present(none.w.op("publishat", {}, none.body));
+  assert.equal("reason" in refused ? refused.reason : undefined, "SCHEDULE_UNCHECKABLE");
+  assert.match(unstated(refused).unreadable.map((u) => u.what).join(), /no hold reader is registered/);
   assert.deepEqual(none.scheduled, []);
   const s = await signing({ withHolds: true });
   assert.ok(s.h, "withHolds starts this module on the host");
-  assert.equal(s.w.r.registerHoldReader({ holdsOn: () => ({ held: false }) }).reason, "HOLD_READER_DECLARED", "this module's is held");
-  const ok = s.w.op("publishat", {}, s.body);
-  assert.deepEqual([ok.ok, ok.state], [true, "waiting"], JSON.stringify(ok));
+  const second = s.w.r.registerHoldReader({ holdsOn: () => ({ held: false }) });
+  assert.equal("reason" in second ? second.reason : undefined, "HOLD_READER_DECLARED", "this module's is held");
+  const ok = present(s.w.op("publishat", {}, s.body));
+  assert.deepEqual(["ok" in ok ? ok.ok : undefined, "state" in ok ? ok.state : undefined], [true, "waiting"], JSON.stringify(ok));
   assert.equal(s.scheduled.length, 1);
   assert.deepEqual(JSON.parse(s.scheduled[0].checked.holds).project, { held: false }, "no hold over the case's project");
   /* a litigation hold over the case's project, through this module: signing records it, as R7 answers it */
@@ -307,16 +333,17 @@ test("R10 against ratification R45 (M-T45-7, S1 §D 11): with no reader op=publi
   assert.equal(s.h.actionPressure({ target: A, ord: 0, pressure: { kind: "legal", note: "a suit" }, viewer: ALICE, author: ALICE }).ok, true);
   const checkedBefore = s.scheduled[0].checked;
   assert.equal(s.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "preserving", viewer: ALICE, author: ALICE }).ok, true);
-  assert.equal(s.w.op("publishat", {}, s.body).ok, true);
+  const signedAgain = present(s.w.op("publishat", {}, s.body));
+  assert.equal("ok" in signedAgain ? signedAgain.ok : undefined, true);
   assert.deepEqual(JSON.parse(s.scheduled[1].checked.holds).project,
     { held: true, recorded_by: ALICE, since: "2026-10-06T12:00:00Z" });
   /* the scheduled publisher (its R42) reads the hold again at its time: one placed since signing stops it */
   const out = await s.w.r.publishScheduled(s.entry(checkedBefore), "2026-10-09T12:30:00.000Z");
-  assert.deepEqual(out.stopped.map((x) => x.code), ["SCHEDULED_HOLD_CHANGED"]);
+  assert.deepEqual(present("stopped" in out ? out.stopped : undefined).map((x) => x.code), ["SCHEDULED_HOLD_CHANGED"]);
   assert.equal(s.h.actionHoldRelease({ target: A, ord: 0, reason: "the matter closed", viewer: ALICE, author: ALICE }).ok, true);
   assert.deepEqual(s.h.holdsOn({ project: s.P }), { held: false });
   /* (T45) a hold placed at the project itself stops it as well */
   assert.equal(s.h.actionHold({ project: s.P, hold: "in_place", reason: "a letter came", viewer: ALICE, author: ALICE }).ok, true);
   const again = await s.w.r.publishScheduled(s.entry(checkedBefore), "2026-10-09T12:30:00.000Z");
-  assert.deepEqual(again.stopped.map((x) => x.code), ["SCHEDULED_HOLD_CHANGED"]);
+  assert.deepEqual(present("stopped" in again ? again.stopped : undefined).map((x) => x.code), ["SCHEDULED_HOLD_CHANGED"]);
 });

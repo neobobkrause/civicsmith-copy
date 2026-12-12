@@ -3,16 +3,22 @@
    D10; DEC-340) `holdsDue` served as `op=holdsdue` and `holdsOf` taking `{docket_entry}`. Each with its control (K874). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { world, V, received } from "./fixture.mjs";
+import { world, V, received, accepted } from "./fixture.mjs";
 import * as holds from "../../../src/action-holds/index.mjs";
 /** @import { HoldsDueAnswer, HoldsOfArgs, HoldsOfAnswer, HoldsRefusal } from "../../../src/action-holds/index.mjs" */
 /** @typedef {HoldsOfAnswer | HoldsRefusal} HoldsOfResult `holdsOf`'s answer */
+/** @import { ViewAnswer } from "../../../src/local-facts/index.mjs" */
+/** @import { LegalFact } from "../../../../jurisdictions/types.mjs" */
 import { word } from "../../../src/setup-words/index.mjs";
 
 const A = "ACTN-2026-0001-a", B = "ACTN-2026-0002-b", C = "ACTN-2026-0003-c";
 const M = V("alice"), BOB = V("bob");
-/** @param {...unknown} legal_facts */
-const view = (...legal_facts) => ({ ok: true, view: { legal_facts } });
+/** A governing view holding these legal facts, its profile's own fields made up. @param {...LegalFact} legal_facts @returns {ViewAnswer} */
+const view = (...legal_facts) => ({ ok: true, view: { id: "test", name: "test", covers: ["test"], profiles: ["test"], test: true, legal_facts } });
+/* A stand-in short of a provider's stated kind, handed on as it is: its kind left unstated until the provider takes it
+   (ARCH: a conversion leaves unstated what a provider cannot yet take). */
+/** @param v */
+const unstated = (v) => v;
 const FACT = { key: "anti_slapp", trigger: "threat_letter", statement: "a statement", citation: "a citation", status: "researched",
                basis: "a basis", profile: "oakland-alameda" };
 /** @param {typeof FACT} f */
@@ -28,47 +34,52 @@ test("R18 pressureFor with an action states the governing view's threat_letter f
     { ...FACT, key: "other_kind", applies_to: ["bylaw_complaint"] },
     { ...FACT, key: "recording", trigger: "recording" },
     group];
-  const w = world({ holds: { localFacts: { governingView: () => view(...facts) } } });
+  const w = world({ holds: { localFacts: unstated({ governingView: () => view(...facts) }) } });
   w.action(A, received(2));
   w.action(B, received(1));
   w.mark(A, 0, "legal");
   w.mark(B, 0, "retaliation");
   const r = w.h.pressureFor({ action: A, viewer: M });
+  accepted(r);
+  assert.ok("label" in r, JSON.stringify(r));
   assert.deepEqual(r.facts, [asked(FACT), asked({ ...FACT, key: "kind_fact" }), asked(group)], "the kind's facts and the group's, each once");
   assert.equal(r.label, word("guide.procedure.legalinfo"));
   assert.ok(!JSON.stringify(r.facts).includes("other_kind") && !JSON.stringify(r.facts).includes("recording"));
   /* control: a retaliation mark alone answers no fact */
   const none = w.h.pressureFor({ action: B, viewer: M });
-  assert.deepEqual([none.ok, none.facts, "label" in none], [true, [], false]);
+  assert.deepEqual([none.ok, "facts" in none ? none.facts : undefined, "label" in none], [true, [], false]);
   /* control: without an action no fact is stated */
   assert.ok(!("facts" in w.h.pressureFor({ viewer: M })));
   /* a profile holding no threat_letter fact answers none for a legal mark */
-  const w2 = world({ holds: { localFacts: { governingView: () => view({ ...FACT, trigger: "recording" }) } } });
+  const w2 = world({ holds: { localFacts: unstated({ governingView: () => view({ ...FACT, trigger: "recording" }) }) } });
   w2.action(A, received(1));
   w2.mark(A, 0, "legal");
-  assert.deepEqual(w2.h.pressureFor({ action: A, viewer: M }).facts, []);
+  const noFact = w2.h.pressureFor({ action: A, viewer: M });
+  assert.deepEqual("facts" in noFact ? noFact.facts : undefined, []);
 });
 
 test("R18 a governingView that cannot be read answers facts null with why, never an empty list", () => {
   for (const governingView of [() => ({ ok: false, errors: [] }), () => { throw new Error("down"); }, () => null]) {
-    const w = world({ holds: { localFacts: { governingView } } });
+    const w = world({ holds: { localFacts: unstated({ governingView }) } });
     w.action(A, received(1));
     w.mark(A, 0, "legal");
     const r = w.h.pressureFor({ action: A, viewer: M });
+    accepted(r);
+    assert.ok("facts_why" in r, JSON.stringify(r));
     assert.deepEqual([r.ok, r.facts, r.facts_why.reason], [true, null, "GOVERNING_VIEW_UNREADABLE"]);
     assert.equal(r.items.length, 1, "the marks are still answered");
   }
 });
 
 test("R18 pressureFor rows carry by and hold: the latest statement at a mark's entry or placed from it, and at a record placed from it; null while none", () => {
-  const w = world({ holds: { localFacts: { governingView: () => view(FACT) } } });
+  const w = world({ holds: { localFacts: unstated({ governingView: () => view(FACT) }) } });
   const P = w.project("alice");
   w.action(A, [`project: ${P}`, ...received(2)]);
   w.mark(A, 0, "legal");
   w.mark(A, 1, "other");
   const rec = w.h.pressureRecord({ project: P, pressure: { kind: "legal", note: "a letter" }, account: "post", at: "2026-09-20", viewer: M, author: M });
   assert.equal(rec.ok, true);
-  const rows = () => w.h.pressureFor({ project: P, viewer: M }).items;
+  const rows = () => { const page = w.h.pressureFor({ project: P, viewer: M }); accepted(page); return page.items; };
   assert.deepEqual(rows().map((x) => [x.by, x.hold]), [[M, null], [M, null], [M, null]]);
   assert.equal(w.h.actionHold({ target: A, ord: 0, hold: "in_place", reason: "keep", viewer: M, author: M }).ok, true);
   assert.deepEqual(rows().map((x) => x.hold), ["in_place", null, null], "a hold at the mark's entry");
@@ -77,7 +88,9 @@ test("R18 pressureFor rows carry by and hold: the latest statement at a mark's e
   w.clock.ms += 1000;
   assert.equal(w.h.actionHoldRelease({ target: A, ord: 0, reason: "done", viewer: M, author: M }).ok, true);
   assert.deepEqual(rows().map((x) => x.hold), ["released", null, "in_place"], "the latest statement stands");
-  assert.deepEqual(w.h.pressureFor({ action: A, viewer: M }).items.map((x) => x.hold), ["released", null]);
+  const ofA = w.h.pressureFor({ action: A, viewer: M });
+  accepted(ofA);
+  assert.deepEqual(ofA.items.map((x) => x.hold), ["released", null]);
 });
 
 function docketOver(w, marks) {
