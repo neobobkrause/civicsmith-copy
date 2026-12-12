@@ -10,7 +10,8 @@ import { browserActs } from "../../../src/interface-shell/index.mjs";
 import { OPS } from "../../../src/op-declarations/index.mjs";
 
 /* the stand-in screens here, the kit `cs` and the page `boot` answers are interface-shell's screen contract and test harness, which
-   state no kind these can be handed as: left unstated (decision "A conversion leaves unstated what a provider cannot yet take");
+   state no kind these can be handed as (nor `FieldMismatch`'s `op` and `mismatches`, which it sets by `Object.assign`, nor a request
+   `fieldMismatches` reads only the `query` and `body` of): left unstated (decision "A conversion leaves unstated what a provider cannot yet take");
    they wait on interface-shell */
 /** @param v */
 const unstated = (v) => v;
@@ -38,8 +39,8 @@ test("R104 a request whose fields match the owner's declaration passes (control)
   assert.equal(page.byOp("promote").length, before + 1, "the correct request is sent");
   await assert.rejects(() => press(page, "unknown"), (e) => {
     assert.ok(e instanceof FieldMismatch, "a FieldMismatch");
-    assert.equal(e.op, "promote");
-    assert.deepEqual(e.mismatches, [{ kind: "unknown", field: "colour" }]);
+    assert.equal(unstated(e).op, "promote");
+    assert.deepEqual(unstated(e).mismatches, [{ kind: "unknown", field: "colour" }]);
     assert.match(e.message, /promote/);
     assert.match(e.message, /colour/);
     return true;
@@ -52,22 +53,22 @@ test("R104 a required field missing fails the test that pressed the act, naming 
   const page = await boot({ screens: [SENDER], path: "/app", declared: { promote: ROW } });
   await assert.rejects(() => press(page, "missing"), (e) => {
     assert.ok(e instanceof FieldMismatch);
-    assert.deepEqual(e.mismatches, [{ kind: "missing", field: "title or name" }]);
+    assert.deepEqual(unstated(e).mismatches, [{ kind: "missing", field: "title or name" }]);
     return true;
   });
   /* `name` stands for `title`: the alternative satisfies the entry */
-  assert.deepEqual(fieldMismatches({ query: { op: "promote" }, body: { name: "A" } }, { fields: { accepts: ["title", "name"], requires: [["title", "name"]] } }), []);
-  assert.deepEqual(fieldMismatches({ query: { op: "promote" }, body: { title: "A" } }, { fields: { accepts: ["title", "name"], requires: [["title", "name"]] } }), []);
+  assert.deepEqual(fieldMismatches(unstated({ query: { op: "promote" }, body: { name: "A" } }), { fields: { accepts: ["title", "name"], requires: [["title", "name"]] } }), []);
+  assert.deepEqual(fieldMismatches(unstated({ query: { op: "promote" }, body: { title: "A" } }), { fields: { accepts: ["title", "name"], requires: [["title", "name"]] } }), []);
   /* control: the same entry with neither alternative present is one missing */
-  assert.deepEqual(fieldMismatches({ query: { op: "promote" }, body: {} }, { fields: { accepts: ["title", "name"], requires: [["title", "name"]] } }), [{ kind: "missing", field: "title or name" }]);
+  assert.deepEqual(fieldMismatches(unstated({ query: { op: "promote" }, body: {} }), { fields: { accepts: ["title", "name"], requires: [["title", "name"]] } }), [{ kind: "missing", field: "title or name" }]);
 });
 
 test("R104 the shell's own marks are no fields; a query field counts, and so does a required one carried in the query", () => {
   const row = { fields: { accepts: ["limit", "project"], requires: ["project"] } };
-  assert.deepEqual(fieldMismatches({ query: { op: "queue", background: "1", project: "P", limit: "5" }, body: undefined }, row), [], "op and background are no fields");
-  assert.deepEqual(fieldMismatches({ query: { op: "queue", project: "P", extra: "1" }, body: undefined }, row), [{ kind: "unknown", field: "extra" }]);
-  assert.deepEqual(fieldMismatches({ query: { op: "queue" }, body: "raw bytes" }, row), [{ kind: "missing", field: "project" }], "a raw body carries no named fields");
-  assert.deepEqual(fieldMismatches({ query: { op: "queue", project: "P" }, body: "raw bytes" }, row), [], "a raw body is let through; the query's fields are checked");
+  assert.deepEqual(fieldMismatches(unstated({ query: { op: "queue", background: "1", project: "P", limit: "5" }, body: undefined }), row), [], "op and background are no fields");
+  assert.deepEqual(fieldMismatches(unstated({ query: { op: "queue", project: "P", extra: "1" }, body: undefined }), row), [{ kind: "unknown", field: "extra" }]);
+  assert.deepEqual(fieldMismatches(unstated({ query: { op: "queue" }, body: "raw bytes" }), row), [{ kind: "missing", field: "project" }], "a raw body carries no named fields");
+  assert.deepEqual(fieldMismatches(unstated({ query: { op: "queue", project: "P" }, body: "raw bytes" }), row), [], "a raw body is let through; the query's fields are checked");
 });
 
 test("R104 an op with no owner declaration is let through and counted; control: a declared op is not counted", async () => {
@@ -126,9 +127,9 @@ test("R104 the owners' rows are the collector's, and an op it lists as declared 
 
 test("R104 B18 the reason the shell adds to a Reasoned act is a shell mark, not a field the guard checks: an owner declaring no reason passes; control: any other undeclared field still fails, and a declared reason is checked as a field", async () => {
   const row = { fields: { accepts: ["title"], requires: [] } };
-  assert.deepEqual(fieldMismatches({ query: { op: "memberadd" }, body: { title: "A", reason: "because" } }, row), []);
-  assert.deepEqual(fieldMismatches({ query: { op: "memberadd" }, body: { title: "A", reason: "r", colour: "red" } }, row), [{ kind: "unknown", field: "colour" }]);
-  assert.deepEqual(fieldMismatches({ query: { op: "memberadd" }, body: { title: "A" } }, { fields: { accepts: ["title"], requires: ["reason"] } }), [{ kind: "missing", field: "reason" }], "an owner that requires reason still has it checked");
+  assert.deepEqual(fieldMismatches(unstated({ query: { op: "memberadd" }, body: { title: "A", reason: "because" } }), row), []);
+  assert.deepEqual(fieldMismatches(unstated({ query: { op: "memberadd" }, body: { title: "A", reason: "r", colour: "red" } }), row), [{ kind: "unknown", field: "colour" }]);
+  assert.deepEqual(fieldMismatches(unstated({ query: { op: "memberadd" }, body: { title: "A" } }), { fields: { accepts: ["title"], requires: ["reason"] } }), [{ kind: "missing", field: "reason" }], "an owner that requires reason still has it checked");
   /* through the page: a Reasoned act's reason box adds `reason`, and an owner declaring none passes */
   const act = unstated({ id: "members", words: [], reads: () => ({}), acts: [{ op: "memberadd", send: () => ({ body: { title: "A" } }) }], render: (cs) => cs.act("memberadd", { label: "act.memberadd.label.members" }) });
   const who = { tokenClass: "member", session: true, member: "rosa", handle: "rosa", administer: true, rootOfTrust: false, capabilities: ["contribute", "administer"], vocabulary: [], confinedTo: null };
@@ -144,7 +145,7 @@ test("R104 B19 control: against the owners' real declarations a stand-in sending
   const bad = unstated({ id: "doorbell", words: [], reads: () => ({}), acts: [{ op: "knock", send: () => ({ body: { text: "a memo" } }) }], render: (cs) => cs.act("knock") });
   const good = { ...bad, acts: [{ op: "knock", send: () => ({ body: { content: "a memo" } }) }] };
   const a = await boot({ screens: [bad], path: "/app/doorbell", session: null });
-  await assert.rejects(() => a.click('button[data-act="knock"]'), (e) => e instanceof FieldMismatch && e.op === "knock" && e.mismatches.some((m) => m.kind === "unknown" && m.field === "text"));
+  await assert.rejects(() => a.click('button[data-act="knock"]'), (e) => e instanceof FieldMismatch && unstated(e).op === "knock" && unstated(e).mismatches.some((/** @type {{kind: string, field: string}} */ m) => m.kind === "unknown" && m.field === "text"));
   const b = await boot({ screens: [good], path: "/app/doorbell", session: null });
   await b.click('button[data-act="knock"]');
   assert.equal(b.byOp("knock").length, 1);

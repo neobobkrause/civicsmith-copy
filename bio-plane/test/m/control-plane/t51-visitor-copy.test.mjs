@@ -60,7 +60,9 @@ async function captured() {
   finally { net.restore(); }
   assert.equal(first.status, 200, JSON.stringify(first.body).slice(0, 300));
   const doc = first.body.document;
-  const sid = doc.render_pending.session;
+  const pending = doc?.render_pending;
+  assert.ok(pending && typeof pending === "object" && !Array.isArray(pending) && typeof pending.session === "string", JSON.stringify(first.body).slice(0, 300));
+  const sid = pending.session;
   /* the member's own act: the page as served is filed, as the capture screen files it */
   const made = await CAPTURE_SCREEN.parts.promoteDocument(screen(r.ctx), { doc, title: "Arches", locator: PG, project: PROJECT });
   assert.equal(made.refused, undefined, JSON.stringify(made).slice(0, 300));
