@@ -24,6 +24,7 @@ import { programData } from "./program.mjs";
 import { CASE_FILE_SPECS, CASE_FILE_SPEC_VERSIONS } from "./spec.mjs";
 import { publicReadOf } from "../public-read/index.mjs";
 import { localize } from "../setup-words/index.mjs";
+/** @import { PublicReadHost, RegistrationRefused } from "../public-read/index.mjs" */
 
 export { checkCaseFile, RESULTS, RESULT_WORDS, CHECKER_VERSIONS, RECREATION_STATEMENT, REST_ON_ANOTHER_GROUP_STATEMENT,
          KEYS_NOT_CHECKED_STATEMENT, CHECKS_VERSION_STATEMENT, NOT_RECOMPUTED_STATEMENT, CAPTURES_NOT_CARRIED_STATEMENT, CALCULATION_RESULTS, accountStatement,
@@ -122,16 +123,22 @@ export function caseCheckerPublicReads() {
   };
 }
 
-/** @type {WeakMap<object, unknown>} */
+/**
+ * R15: `public-read`'s answer to a registration (its R18), as it states it.
+ * @typedef {RegistrationRefused | {ok: true, module: string, names: string[]}} CaseCheckerRegistration
+ */
+
+/** @type {WeakMap<PublicReadHost, CaseCheckerRegistration>} */
 const registered = new WeakMap();
 
 /** R15: at start, register the public reads once per host with `public-read` (its R18); the registration's answer is
- *  kept and returned, so a refused one is seen. Its answer is `public-read`'s, whose kind that module does not yet
- *  state, so it is not stated here.
- *  @param {object} host
- *  @param {{publicRead?: {registerPublicReads: (module: string, reads: CaseCheckerPublicReads) => unknown}}} [deps] */
+ *  kept and returned, so a refused one is seen. `host` is the host `public-read` is reached on (its `PublicReadHost`).
+ *  @param {PublicReadHost} host
+ *  @param {{publicRead?: {registerPublicReads: (module: string, reads: CaseCheckerPublicReads) => CaseCheckerRegistration}}} [deps]
+ *  @returns {CaseCheckerRegistration} */
 export function registerCaseCheckerPublicReads(host, deps = {}) {
-  if (registered.has(host)) return registered.get(host);
+  const kept = registered.get(host);
+  if (kept !== undefined) return kept;
   const publicRead = deps.publicRead || publicReadOf(host);
   const answer = publicRead.registerPublicReads("case-checker", caseCheckerPublicReads());
   registered.set(host, answer);
