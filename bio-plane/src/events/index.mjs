@@ -147,7 +147,8 @@ import { word, localize } from "../setup-words/index.mjs";
  *  @typedef {{ event_id: string, kind: string, status: string, where: string | null, when: EventWhen, why?: Reason, governing: number | null, concerns: string[], within: string[], attestations: AttestationView[], participants: ParticipantView[], relations: EventRelation[], choices: EventChoice[], merges_and_splits: EventChange[], by: string | null, at: string, use?: UseFacet }} EventView */
 /** R26: `readEvent`'s answer: the event (`alias_of` and `asked` where an alias was asked), `found: false` for an id no
  *  event in sight holds, or `NO_EVENT` for an empty id.
- *  @typedef {{ ok: true, found: false, event_id: string } | { ok: true, found: true, alias_of?: string, asked?: string, event: EventView } | Refusal} ReadEventAnswer */
+ *  @typedef {{ ok: true, found: false, event_id: string } | FoundEvent | Refusal} ReadEventAnswer */
+/** R26: an event `readEvent` found, `alias_of` and `asked` where an alias was asked. @typedef {{ ok: true, found: true, alias_of?: string, asked?: string, event: EventView }} FoundEvent */
 /** R29, R31: where a placed item stands in its list's order: settled, or undetermined against the items named, within
  *  its band. @typedef {{ undetermined: false } | { undetermined: true, with: string[], band: { start: string | null, end: string | null } }} ItemOrder */
 /** R27, R33, R45: one event of a list: its when (null where placed nowhere or stale, with `why` when stale), the roles
