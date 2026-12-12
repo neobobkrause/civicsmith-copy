@@ -73,7 +73,7 @@ test("M-M1 R1 R3 each of the 178 money figures recorded as a money fact keeps it
     assert.ok("fact" in read && read.fact);
     const f = read.fact;
     assert.deepEqual([f.amount, f.sign, f.as_read], [magnitude, row.sign, row.as_read], row.id);
-    const stored = s.one(`SELECT amount FROM money_facts WHERE fact_id=?`, r.fact_id).amount;
+    const stored = s.one(`SELECT amount FROM money_facts WHERE fact_id=?`, r.fact_id)?.amount;
     assert.equal(stored, row.sign === "-" && magnitude !== "0" ? `-${magnitude}` : magnitude, row.id);
   }
 });

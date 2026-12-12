@@ -33,7 +33,7 @@ test("R7 a withdrawal states why; it is kept with who, when and why, a repeat an
   const f = factOf(s.m, id, ANN);
   assert.ok(f.withdrawn);
   assert.deepEqual([f.withdrawn.by, f.withdrawn.reason], [ANN, "the page was misread"]);
-  assert.equal(s.one(`SELECT count(*) AS n FROM money_facts WHERE fact_id=?`, id).n, 1);
+  assert.equal(s.one(`SELECT count(*) AS n FROM money_facts WHERE fact_id=?`, id)?.n, 1);
 });
 
 test("R7 a withdrawn fact is never counted by the reads (moneyOf, summable, reconcile, the connection edge) and its adjustments and citing facts are answered beside it", () => {
