@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { seeded, V, MACHINE, SECRET, OTHER_SECRET } from "../sources/fixture.mjs";
 import { fresh, bucket, governor, network, granted, sha, newKey, sshsign, signer, H } from "../capture/fixture.mjs";
 import { captureAccountStatement } from "../../../src/capture/index.mjs";
+/** @import { FetchInit } from "../capture/fixture.mjs" */
 /* The namespace capture signs an account in (capture R69; K539 read it as the signer page's, `bio-ratify`), written out
    because `signatures` is not in affordances' uses: a change there fails the accepting arm below, loudly. */
 const NS_RATIFY = "bio-ratify";
@@ -67,17 +68,23 @@ test("R19: sourceconsentwithdraw, graded `reversible` (K558), asks no reason and
   const { w, source, entry } = await scene();
   assert.equal(RUNGS.sourceconsentwithdraw, "reversible");
   /** @param {string | null} at */
-  const standing = (at) => w.s.publishableAt({ source, audience: "group", at }).entries
-    .some(/** @param {{entry: unknown, basis: unknown}} e a publishable entry */ (e) => e.entry === entry && e.basis === "consent");
+  const standing = (at) => {
+    const p = w.s.publishableAt({ source, audience: "group", at });
+    if (!("entries" in p)) assert.fail(JSON.stringify(p).slice(0, 300));
+    return p.entries
+      .some(/** @param {{entry: unknown, basis: unknown}} e a publishable entry */ (e) => e.entry === entry && e.basis === "consent");
+  };
   assert.equal(w.s.recordConsent({ source, entry, audience: "group", evidence: "in writing", by: "bob" }).ok, true);
   w.tick();
   assert.equal(standing(null), true);
   const r = w.s.withdrawConsent({ source, entry, audience: "group", by: "bob" });
+  if (!("act" in r)) assert.fail(JSON.stringify(r).slice(0, 300));
   assert.deepEqual([r.ok, r.act, r.standing], [true, "withdraw", "member"], JSON.stringify(r).slice(0, 300));
   w.tick();
   assert.equal(standing(null), false, "the withdrawal lowered the standing");
   w.tick();
   const back = w.s.recordConsent({ source, entry, audience: "group", evidence: "consented again, in writing", by: "bob" });
+  if (!("act" in back)) assert.fail(JSON.stringify(back).slice(0, 300));
   assert.deepEqual([back.ok, back.act, back.standing], [true, "consent", "group"], JSON.stringify(back).slice(0, 300));
   w.tick();
   assert.equal(standing(null), true, "a further sourceconsent took the withdrawal back");
@@ -108,7 +115,7 @@ test("R19: captureaccount, graded `attested`, is refused unless a registered sig
   const text = "I saved this page myself on 1 September.";
   for (const signature of [undefined, "", await sshsign(key, captureAccountStatement(d, text), NS_RATIFY)]) {
     const r = await c.recordCaptureAccount({ captureSha: d, text, signature, by: "m1" });
-    assert.match(String(r.reason), /^SIG_/, "no key of the member's verifies it");
+    assert.match(String("reason" in r ? r.reason : undefined), /^SIG_/, "no key of the member's verifies it");
   }
   signer(s, "m1", key.keyB64);
   const ok = await c.recordCaptureAccount({ captureSha: d, text,
@@ -126,9 +133,9 @@ test("R19: reattest, graded `attested`, asks the timestamp authority for a fresh
   const bytes = new TextEncoder().encode("the captured page");
   const d = sha(bytes);
   b.held.set(`bio/captures/${d}`, bytes);
-  /** @param {{body?: Uint8Array | null}} init the request's init */
-  const over = (init) => !!init.body && Buffer.from(init.body).includes(Buffer.from(d, "hex"));
-  const net = network(/** @param {string} url @param {{body?: Uint8Array | null}} init */ (url, init) => (over(init) ? new Response(granted(d)) : new Response("", { status: 500 })));
+  /** @param {FetchInit} init the request's init */
+  const over = (init) => init.body instanceof Uint8Array && Buffer.from(init.body).includes(Buffer.from(d, "hex"));
+  const net = network(/** @param {string} url @param {FetchInit} init */ (url, init) => (over(init) ? new Response(granted(d)) : new Response("", { status: 500 })));
   let r;
   try { r = await f.c.reattest({ captureSha: d, by: "m1" }); } finally { net.restore(); }
   assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
@@ -138,5 +145,7 @@ test("R19: reattest, graded `attested`, asks the timestamp authority for a fresh
   const late = r.late_attestations[0];
   if (!late) assert.fail("the late attestation is held");
   assert.equal(late.proves, word("capture.text.proves_bytes_existed", { at: String(late.at) }));
-  assert.deepEqual([r.attested, r.attestation.over, r.attestation.kind], [true, d, "rfc3161"]);
+  const token = r.attestation;
+  if (!token) assert.fail("the attestation is held");
+  assert.deepEqual([r.attested, token.over, token.kind], [true, d, "rfc3161"]);
 });

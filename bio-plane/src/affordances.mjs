@@ -417,6 +417,7 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @typedef {typeof VOCABULARIES & ProfiledVocabularies & ComposedVocabularies} VocabulariesAnswer
  */
 /** @import { ANSWERS_CHECKS } from "./answers/index.mjs" */
+/** @import { RegisteredScreen, AtScript, HelpRefusedLists } from "./wizard-scripts/index.mjs" */
 /**
  * A catalogue act (R17): an act decorated, with the types it applies to.
  * @typedef {DecoratedAct & {appliesTo: string[]}} CatalogueAct
@@ -429,15 +430,15 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * What `affordancesAnswer` composes from (R17): the target and its facts (R13–R14), the kinds the instance's `actions`
  * accepts (read only as a kind list, R26), the gate (R11), and, with no target, what the store answered of
  * `wizard-scripts`' registry and offered scripts and of its writing-help refusals (R37, R44: `wizard-scripts`' own, whose
- * kinds it does not state yet, so they are not stated here), and the active profiles' vocabularies (R67, R68).
+ * kinds they are), and the active profiles' vocabularies (R67, R68).
  * @typedef {Object} AnswerArgs
  * @property {string | null} [target]
  * @property {Facts | null} [facts]
  * @property {unknown} [kinds]
  * @property {Gate | null} [gate]
- * @property [screens] (unstated: `wizard-scripts`' kind)
- * @property [wizard_scripts] (unstated: `wizard-scripts`' kind)
- * @property [writing_help_refused] (unstated: `wizard-scripts`' kind)
+ * @property {RegisteredScreen[] | undefined} [screens] `wizard-scripts`' registered screens; absent is none
+ * @property {AtScript[] | undefined} [wizard_scripts] the offered scripts; absent is none
+ * @property {HelpRefusedLists | null | undefined} [writing_help_refused] its writing-help refusals; absent is null
  * @property {ProfileVocabularies | null} [profile]
  */
 /**
@@ -457,11 +458,11 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {DecoratedAct[]} [capture_acts]
  * @property {SetAct[]} [set_acts]
  * @property {string} [detail]
- * @property [screens] `wizard-scripts`' registered screens, as it answers them (unstated: its kind)
- * @property [wizard_scripts] the offered scripts, as `wizard-scripts` answers them (unstated: its kind)
+ * @property {RegisteredScreen[]} [screens] `wizard-scripts`' registered screens, as it answers them
+ * @property {AtScript[]} [wizard_scripts] the offered scripts, as `wizard-scripts` answers them
  * @property {typeof ANSWERS_CHECKS} [answer_checks] `answers`' check family, the very object
- * @property [writing_help_refused] `wizard-scripts`' writing-help refusals, or null (unstated: its kind)
- * @property [act_help] `act-help`'s `ACT_HELP`, the very object (unstated: its kind)
+ * @property {HelpRefusedLists | null} [writing_help_refused] `wizard-scripts`' writing-help refusals, or null
+ * @property {Readonly<Record<string, string>>} [act_help] `act-help`'s `ACT_HELP`, the very object
  */
 /**
  * What the door reads of the store's answers (R17, R2: this module's own routes `affordancefacts`, `affordancescreens`
@@ -472,21 +473,39 @@ import { word, hasWord } from "./setup-words/index.mjs";
 /**
  * @typedef {Object} StoreRoutesAnswer
  * @property {unknown} [kinds] `actionkinds`
- * @property [screens] `affordancescreens`: `wizard-scripts`' registered screens, as it answers them (unstated: its kind)
- * @property [wizard_scripts] `affordancescreens`: the offered scripts (unstated: its kind)
- * @property [writing_help_refused] `affordancescreens`: `wizard-scripts`' writing-help refusals (unstated: its kind)
+ * @property {RegisteredScreen[]} [screens] `affordancescreens`: `wizard-scripts`' registered screens, as it answers them
+ * @property {AtScript[]} [wizard_scripts] `affordancescreens`: the offered scripts
+ * @property {HelpRefusedLists | null} [writing_help_refused] `affordancescreens`: `wizard-scripts`' writing-help refusals
  * @property {ProceedingKind[]} [proceeding_kinds] `affordancevocab`
  * @property {{[kind: string]: string}} [action_kind_labels] `affordancevocab`
  * @property {EventsVocabularies} [events_vocabularies] `affordancevocab`
  */
 /**
- * What the control plane's envelope reader (`doAnswer`) answers for one store request: whether the store refused or
- * answered, the correlation of a silence, and the store's answer.
- * @typedef {Object} StoreAnswer
- * @property {boolean} [refused]
- * @property {boolean} [answered]
- * @property {string} [correlation]
- * @property {StoreResult | null | undefined} [result]
+ * What a store's method answers, as JSON carries it (the envelope reader's `result`): a record, a list, a text, a
+ * number, a truth value or null. The door reads it as its own routes answer it (`StoreResult`, R2).
+ * @typedef {{readonly [key: string]: unknown} | readonly unknown[] | string | number | boolean | null} StoreValue
+ */
+/**
+ * A store's reply as the envelope reader keeps it: its HTTP status and its JSON envelope.
+ * @typedef {{status: number, body: object}} StoreReplyRead
+ */
+/**
+ * The store answered: its method's answer. The door does not read the reply the envelope reader keeps beside it.
+ * @typedef {{answered: true, refused?: undefined, result?: StoreValue | undefined, reply?: StoreReplyRead | undefined, correlation?: undefined}} StoreAnswered
+ */
+/**
+ * The store's own refusal: its reply, which `storeRefusal` relays at its status, so it is always there.
+ * @typedef {{answered?: false | undefined, refused: true, result?: undefined, reply: StoreReplyRead, correlation?: undefined}} StoreRefused
+ */
+/**
+ * The store did not answer: no reply, and the correlation id of its internal error where it gave one.
+ * @typedef {{answered?: false | undefined, refused?: false | undefined, result?: undefined, reply?: undefined, correlation?: string | undefined}} StoreSilence
+ */
+/**
+ * What the control plane's envelope reader (`doAnswer`) answers for one store request, each of its three answers: the
+ * store answered, the store refused, or the store was silent. The control plane is later in the order, so its kinds are
+ * stated here as the shapes this module reads.
+ * @typedef {StoreAnswered | StoreRefused | StoreSilence} StoreAnswer
  */
 /**
  * The Durable Object stub the door asks: a GET of a store route's address, whose reply (`R`, a `Promise<Response>` in
@@ -503,7 +522,7 @@ import { word, hasWord } from "./setup-words/index.mjs";
  * @property {(body: object, status: number) => J} json
  * @property {(reply: R) => Promise<StoreAnswer>} doAnswer
  * @property {(op: string, correlation?: string) => S} storeSilent
- * @property {(out: StoreAnswer) => F} storeRefusal
+ * @property {(out: StoreRefused) => F} storeRefusal
  * @property {Gate | null} gate
  * @property {string | null | undefined} [viewer]
  * @property {string | null | undefined} [identity]
@@ -538,12 +557,12 @@ import { word, hasWord } from "./setup-words/index.mjs";
  */
 /**
  * The store's `affordancescreens` answer (R37, R44): `wizard-scripts`' registered screens, the offered scripts for the
- * viewer and its writing-help refusals, each as that module answers it (its kinds not stated yet).
+ * viewer and its writing-help refusals, each as that module answers it.
  * @typedef {Object} ScreensAnswer
  * @property {true} ok
- * @property screens (unstated: `wizard-scripts`' kind)
- * @property wizard_scripts (unstated: `wizard-scripts`' kind)
- * @property writing_help_refused (unstated: `wizard-scripts`' kind)
+ * @property {RegisteredScreen[]} screens
+ * @property {AtScript[]} wizard_scripts
+ * @property {HelpRefusedLists} writing_help_refused
  */
 /**
  * The facts' instance for one host (`affordancesOf`, K61): R13–R16's facts, R67–R68's profile vocabularies, R41's

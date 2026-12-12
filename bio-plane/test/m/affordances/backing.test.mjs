@@ -283,7 +283,10 @@ test("R19: actionholdrelease, graded `terminal` (K1134), is refused without its 
   if (!("restarted" in rel)) assert.fail(JSON.stringify(rel).slice(0, 300));
   assert.deepEqual(preview.restarts, [P], "the hold covers the action's own project, and nothing else holds it");
   assert.deepEqual(rel.restarted, preview.restarts, "the release records what the preview said it would restart");
-  assert.deepEqual(w.h.holdReleasePreview({ target: A, ord: 0, viewer: M }).restarts, [], "released, it restarts nothing more");
+  /** @type {HoldAnswer} */
+  const after = w.h.holdReleasePreview({ target: A, ord: 0, viewer: M });
+  if (!("restarts" in after)) assert.fail(JSON.stringify(after).slice(0, 300));
+  assert.deepEqual(after.restarts, [], "released, it restarts nothing more");
   /** @type {HoldAnswer} */
   const again = w.h.actionHoldRelease({ target: A, ord: 0, reason: "once more", viewer: M, author: M });
   assert.equal("reason" in again ? again.reason : undefined, "HOLD_ALREADY_RELEASED", JSON.stringify(again).slice(0, 300));
