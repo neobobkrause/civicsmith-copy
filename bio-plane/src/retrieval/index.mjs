@@ -174,9 +174,7 @@ import { localize } from "../setup-words/index.mjs";
 /** K61: `retrievalOf`'s dependencies, read on the first call only; each provider defaults to its factory on the host. @typedef {{readonly record?: RecordCore, readonly membership?: Membership, readonly promotion?: RetrievalPromotion | null, readonly extraction?: RetrievalExtraction, readonly storage?: RetrievalStorage, readonly observation?: ObservationReads | null, readonly now?: (() => unknown) | null, readonly selectionNow?: (() => unknown) | null, readonly order?: readonly string[] | null, readonly terms?: TermProviders | null, readonly localFacts?: LocalFactsReads | null, readonly combine?: CombineFn | null, readonly money?: object | null, readonly entities?: BrowseDeps["entities"], readonly recorders?: BrowseDeps["recorders"]}} RetrievalDeps */
 /** R58, R91: one op this module serves that the screens send: who may send it, whether it writes, its weight, its description, and the fields it accepts and
  *  requires. @typedef {{classes: string[], mutating: boolean, weight: string, description: string, fields: {accepts: string[], requires: string[]}}} DeclaredOp */
-/** R70: the saved-query form `runSaved` reads (`query-language` R30's `SavedQueryForm`, as this code reads it): `v` 1 and
- *  `q` are checked; `implicitOp`, `sort` and `dir` are handed on to the compiler, an absent one read as none.
- *  @typedef {{readonly v: 1, readonly q: string, readonly implicitOp?: "and" | "or" | null | undefined, readonly sort?: string | null | undefined, readonly dir?: "asc" | "desc" | null | undefined}} RunSavedForm */
+/** R70: the saved form `runSaved` reads (`query-language` R30): `v` and `q` checked, the rest handed on, absent read as none. @typedef {{readonly v: 1, readonly q: string, readonly implicitOp?: "and" | "or" | null | undefined, readonly sort?: string | null | undefined, readonly dir?: "asc" | "desc" | null | undefined}} RunSavedForm */
 /** R70: a saved query's run: its ids in the compiler's order (at most `limit`), the gated total, whether more were held, the digest of the whole ordered set,
  *  and when it ran.
  *  @typedef {{ok: true, ids: (SqlValue | undefined)[], total: SqlValue, truncated: boolean, limit: number, digest: string, at: string, warnings: string[]}} SavedRun */
@@ -2029,25 +2027,14 @@ export class Retrieval {
     /* DEC-49 REGION is-selection-moved — C-33.32. THE REFUSE GATE ASKS THE ANSWER-CHANGED QUESTION, not the per-row
        one (REC-55); `moved` itself is PUBLISHED UNCHANGED and still means per-row movement. */
     const stopped = answerChanged(drift, moved) && weight === "refuse";
-    /* The refusal answers `ok: false` with its five members and no members of the set; the answer otherwise `ok: true`
-       with none of them (the keys in one order either way). */
-    if (stopped) return {
-      ok: false, handle, kind: sel.kind, q: sel.q, owner: sel.owner,
-      n: members.length, snapshotN: sel.n, weight, moved,
-      reason: "SET_MOVED", code: "SET_MOVED", check: SELECTION_CHECKS.SET_MOVED.check,
+    /* Stopped: `ok: false`, the refusal's five members and no members of the set; else `ok: true` without them. */
+    const head = { handle, kind: sel.kind, q: sel.q, owner: sel.owner, n: members.length, snapshotN: sel.n, weight, moved };
+    const tail = { expires, gate: { applied: tally.applied } };
+    return stopped ? { ok: false, ...head, reason: "SET_MOVED", code: "SET_MOVED", check: SELECTION_CHECKS.SET_MOVED.check,
       translation: SELECTION_CHECKS.SET_MOVED.translation,
       detail: localize("retrieval.index.this_action_changes_state_so", "this action changes state, so it will not run against a set that moved since it was selected. Look at the selection again and re-select."),
-      drift, members: [],
-      expires,
-      gate: { applied: tally.applied },
-    };
-    return {
-      ok: true, handle, kind: sel.kind, q: sel.q, owner: sel.owner,
-      n: members.length, snapshotN: sel.n, weight, moved,
-      drift, members: members.map((m) => m.bundle_id),
-      expires,
-      gate: { applied: tally.applied },
-    };
+      drift, members: [], ...tail }
+      : { ok: true, ...head, drift, members: members.map((m) => m.bundle_id), ...tail };
     /* END DEC-49 REGION is-selection-moved */
   }
 
@@ -2340,11 +2327,8 @@ export function observationOf(o, sql) {
   };
 }
 
-/* A host or sql handed on to a provider whose stated row type does not yet take every value node:sqlite and the Durable
-   Object answer (retrieval-browse's `SqlValue` and observation-log's `Storage` leave out `Uint8Array`): left unstated, a
-   place outside the standard until the provider states it (ARCH: "A converted user follows what its providers now
-   state"). Nothing changes at run time. */
-/** @param {any} v @returns {any} */
+/* A host or sql handed to a provider whose stated rows leave out `Uint8Array` (retrieval-browse, observation-log): left
+   unstated, a place outside the standard until the provider states its code. */ /** @param {any} v @returns {any} */
 const unstated = (v) => v;
 
 /** @type {WeakMap<object, Retrieval>} */
