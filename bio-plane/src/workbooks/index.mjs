@@ -35,13 +35,14 @@ import { boundOf, statement } from "../read-bounds.mjs";
 /** @import { CellRow, Grid, Facts, InputCell, Finding, WorkbookIndex } from "./lint.mjs" */
 /** @import { Calculation, ExportTable } from "./export.mjs" */
 /** @import { Field } from "../calc-grammar/tables.mjs" */
+/** @import { ReadTableArgs, ReadArgs } from "../calculations/index.mjs" */
 
 /** The provenance a workbook's capture is read through (R1, R12, R13): the members this module calls.
  *  @typedef {{homeOf: (captureSha: unknown) => Home | null, partsNamed: (bundleId: unknown, sha: unknown) => PartsNamed,
  *    captureGrade: (captureSha: unknown) => CaptureGrade, originOf: (bundleId: unknown) => Origin | null}} ProvenanceReader */
-/** A table read through `calculations.readTable` (R3, R4, R12, R14, R23). @typedef {{sha: unknown, viewer: unknown, rows: "all"} | {sha: unknown, viewer: unknown, limit: number}} TableAsk */
-/** The calculations a binding and an export read (R3, R4, R12, R14): the members this module calls, each optional.
- *  @typedef {{readTable?: (args: TableAsk) => unknown, read?: (args: {calcId: unknown, viewer: string}) => unknown}} CalculationsReader */
+/** The calculations a binding and an export read (R3, R4, R12, R14, R23): the members this module calls, each optional, taking
+ *  what calculations states they take.
+ *  @typedef {{readTable?: (args: ReadTableArgs) => unknown, read?: (args: ReadArgs) => unknown}} CalculationsReader */
 /** A table as the adapter reads it (J1). @typedef {ExportTable & {row_count: number | null, grade_facts: unknown}} Table */
 /** The plane's call to the engine (R6, R7). @typedef {(captureSha: string) => unknown} Engine */
 /** A capture's bytes, by sha. @typedef {(sha: string) => Promise<Uint8Array | null> | Uint8Array | null} BytesOf */
@@ -321,7 +322,9 @@ export class Workbooks {
   async #readTable(sha, viewer, { all = false } = {}) {
     const calculations = this.calculations;
     if (!calculations || typeof calculations.readTable !== "function") return null;
-    try { return tableFrom(await calculations.readTable(all ? { sha, viewer, rows: "all" } : { sha, viewer, limit: 1 })); } catch { return null; }
+    /* calculations reads a sha and a viewer only as text, refusing or withholding any other value as it does null */
+    const ask = { sha: typeof sha === "string" ? sha : null, viewer: typeof viewer === "string" ? viewer : null };
+    try { return tableFrom(await calculations.readTable(all ? { ...ask, rows: "all" } : { ...ask, limit: 1 })); } catch { return null; }
   }
 
   /** @param {unknown} id @param {unknown} viewer */
