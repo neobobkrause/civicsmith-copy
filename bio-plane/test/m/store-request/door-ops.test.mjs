@@ -120,6 +120,10 @@ test("R28: textcheck asks the object with the body's text alone; the labelled dr
   assert.equal(d.seen.usage[0].url, "http://do/askusage?viewer=member%3Aann");
   assert.deepEqual(d.seen.usage[0].body, { mode: "draft", usage: { in: 1 }, calls: 2 });
   assert.equal(JSON.stringify(r).includes('"G"'), false, "the grant is never answered");
+  /* bound: the session token is a text or none; a caller that presented none is asked for with none, handed on as it is */
+  const bare = drafter({ ok: true, draft: "Hello." });
+  await draftAsk(TEXT_CHECK, bare, { session: null });
+  assert.deepEqual(bare.seen.drafts[0], { op: "textcheck", member: "ann", session: null, text: "hello", trace: "tr-2", memberRef: "ref-2" });
 });
 
 test("R28: readtranslate asks with subject and language alone and answers the plane's labelled translation less what is internal", async () => {
@@ -127,6 +131,10 @@ test("R28: readtranslate asks with subject and language alone and answers the pl
   const r = await draftAsk(READ_TRANSLATE, d);
   assert.deepEqual(r.json.result, { ok: true, text: "Hola", label: "machine translation" });
   assert.deepEqual(d.seen.drafts[0], { op: "readtranslate", member: "ann", session: "SESS", subject: "S-1", language: "es", trace: "tr-2", memberRef: "ref-2" });
+  const bare = drafter({ ok: true, text: "Hola" });
+  await draftAsk(READ_TRANSLATE, bare, { session: null });
+  assert.deepEqual(bare.seen.drafts[0], { op: "readtranslate", member: "ann", session: null, subject: "S-1", language: "es", trace: "tr-2", memberRef: "ref-2" },
+    "a caller that presented no token is asked for with none");
 });
 
 test("R28: a refusal of the object is answered as given at its status (a status under 400 is 502), grant dropped, nothing counted; an unreadable answer is silence; a caller with no session, or a store with no draft, is unbound", async () => {

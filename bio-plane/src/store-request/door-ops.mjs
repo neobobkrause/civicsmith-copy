@@ -5,6 +5,7 @@
    control-plane's Wave B job deletes its copies and calls these. */
 import { json, doAnswer, storeSilent, CHECK_FAMILIES } from "../answer-envelope/index.mjs";
 import { tokenRefusedSeen } from "../signin-door/index.mjs";
+/** @import { AskStore } from '../signin-door/index.mjs' */
 import { word, localize } from "../setup-words/index.mjs";
 import { machineFences, renderPack } from "../skillpack.mjs";
 /** @import { Pack, MachineFence } from "../skillpack.mjs" */
@@ -62,7 +63,7 @@ const DRAFT_INTERNAL = Object.freeze(["ok", "grant", "suggestions", "read", "usa
  *  @typedef {Object} TextCheckAsk
  *  @property {typeof TEXT_CHECK} op
  *  @property {string | null | undefined} member
- *  @property {string} session
+ *  @property {string | null} session the presented session token, none where the caller presented none
  *  @property {{} | null} text
  *  @property {string | undefined} trace
  *  @property {string | undefined} memberRef
@@ -72,7 +73,7 @@ const DRAFT_INTERNAL = Object.freeze(["ok", "grant", "suggestions", "read", "usa
  *  @typedef {Object} TranslateAsk
  *  @property {typeof READ_TRANSLATE} op
  *  @property {string | null | undefined} member
- *  @property {string} session
+ *  @property {string | null} session the presented session token, none where the caller presented none
  *  @property {{} | null} subject
  *  @property {{} | null} language
  *  @property {string | undefined} trace
@@ -84,31 +85,25 @@ const DRAFT_INTERNAL = Object.freeze(["ok", "grant", "suggestions", "read", "usa
  *  @property {((ask: DraftAsk) => Promise<Response>) | undefined} [draft]
  *  @property {(req: Request) => Promise<Response>} fetch
  */
-/** The store's answered call, as signin-door asks it (`doAnswer` over the object).
- *  @typedef {(path: string, init: {method?: string, body?: string}) => Promise<unknown>} StoreCall */
 /** The arguments of `draftCheckOp` (R28).
  *  @typedef {Object} DraftCheckArgs
  *  @property {typeof TEXT_CHECK | typeof READ_TRANSLATE} op
  *  @property {DraftStub} stub
  *  @property {boolean | undefined} viaSession
  *  @property {string | null | undefined} sessMember
- *  @property {string} session the presented session token
+ *  @property {string | null} session the presented session token (admission's presented credential's `token`), none where the caller presented none
  *  @property {unknown} reqBody the request's parsed body, read for `text`, `subject` and `language` alone
  *  @property {string | undefined} [trace]
  *  @property {string | undefined} [memberRef]
  *  @property {string | null | undefined} by the stamp `tokenRefusedSeen` names
  *  @property {string | null | undefined} viewer the session's viewer, the day the draft is counted to
- *  @property {StoreCall} store
+ *  @property {AskStore} store the store's answered call, as signin-door asks it (`doAnswer` over the object)
  *  @property {string | undefined} storeName
  *  @property {string | null | undefined} cls
  */
 /** The pack's part of the `agentpack` answer: the fences, and the rendered pack or, where it could not be rendered, why.
  *  @typedef {{fences: MachineFence[], pack: Pack | null, pack_absent?: string | null}} PackServed */
 
-/* Handed on as it is, its kind left unstated (ARCH, "A conversion leaves unstated what a provider cannot yet take"; ARCH #77 to store-request #6):
-   `draftCheckOp`'s `store`, stated `StoreCall` (any answer), handed to signin-door's `tokenRefusedSeen`, which states `AskStore` (an answer of its own
-   `StoreAnswer`). The two wait on signin-door and answer-envelope stating one kind for a store's answer. */
-const unstated = (v) => v;
 /** @param {unknown} v @returns {v is Members} */
 const isMembers = (v) => !!v && typeof v === "object";
 /** @param {unknown} v @returns {v is Members} */
@@ -199,7 +194,7 @@ function shapedOf(op, drafted, status) {
 
 /** R28 (was `control-plane` R57, R90, R93; `draft.mjs` `checkedDraft`'s two arms): `op=textcheck` and `op=readtranslate`, a draft with no owner
  *  before it. Only a member's session asks (`viaSession`); the object's `draft` is asked with the body's `text`, or `subject` and `language`
- *  alone. `session` is the presented session token, `by` the stamp `tokenRefusedSeen` names, `viewer` the session's viewer (the day the
+ *  alone. `session` is the presented session token (none where none was presented, handed on as it is), `by` the stamp `tokenRefusedSeen` names, `viewer` the session's viewer (the day the
  *  draft is counted to), `store(path, init)` the store's answered call (`doAnswer` over the object).
  *  @param {DraftCheckArgs} args
  *  @returns {Promise<Response>} */
@@ -215,7 +210,7 @@ export async function draftCheckOp({ op, stub, viaSession, sessMember, session, 
   let drafted = null;
   try { drafted = await res.json(); } catch { drafted = null; }
   if (!isMembers(drafted)) return storeSilent(op);
-  await tokenRefusedSeen({ member: by, answer: drafted, store: unstated(store) });
+  await tokenRefusedSeen({ member: by, answer: drafted, store });
   if (drafted.ok === true)
     await doAnswer(stub.fetch(new Request(`http://do/askusage?viewer=${encodeURIComponent(String(viewer))}`, { method: "POST",
       headers: { "content-type": "application/json" },
