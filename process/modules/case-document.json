@@ -4,7 +4,9 @@
     "bio-plane/src/case-authoring/document.mjs",
     "bio-plane/src/case-authoring/searched.mjs"
   ],
-  "tests": [],
+  "tests": [
+    "bio-plane/test/m/case-document/"
+  ],
   "public": [
     "bio-plane/src/case-authoring/document.mjs",
     "bio-plane/src/case-authoring/searched.mjs"
