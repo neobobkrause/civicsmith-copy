@@ -71,3 +71,4 @@ Written only by ARCH (Process4 build text 2, section 8). One line per subject be
 - A hand-on the checker cannot represent stays unstated — arch/a-hand-on-the-checker-cannot-represent-stays-unstated.md
 - The ledger's acquisition run is handed in — arch/the-ledger-s-acquisition-run-is-handed-in.md
 - The screens' hooks state what the shell hands them — arch/the-screens-hooks-state-what-the-shell-hands-them.md
+- case-document's tests — arch/case-document-s-tests.md

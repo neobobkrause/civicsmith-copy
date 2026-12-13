@@ -136,9 +136,9 @@
       "path": "process/decisions/arch.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 7938,
+      "bytes": 7996,
       "header": null,
-      "lines": 73,
+      "lines": 74,
       "last_section": null,
       "homes": [
         {
@@ -490,6 +490,11 @@
           "subject": "The screens' hooks state what the shell hands",
           "line": 73,
           "key": "process/decisions/arch.md§the screens hooks state what the shell hands"
+        },
+        {
+          "subject": "case-document's tests — arch/case-document-s-tests.md",
+          "line": 74,
+          "key": "process/decisions/arch.md§case document s tests arch case document s"
         }
       ]
     },
@@ -730,6 +735,22 @@
           "subject": "answer-envelope's tests that fail before Process4's first job",
           "line": 1,
           "key": "answer-envelope's tests that fail before Process4's first job"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/arch/case-document-s-tests.md",
+      "group": "record-arch",
+      "kind": "subject",
+      "bytes": 1469,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "case-document's tests",
+          "line": 1,
+          "key": "case-document's tests"
         }
       ]
     },
