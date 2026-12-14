@@ -171,7 +171,8 @@ test("R1 R12 R14 R22 (D54, K2442) a HIDDEN project's close is read as an interna
   for (const pid of [w.P, w.Q]) {
     assert.equal(w.membership.visibilityOf(pid), "hidden");
     assert.equal(w.membership.sight(pid, "admin"), "existence");
-    assert.equal(w.projectStage.projectStage({ project: pid, viewer: "admin" }).reason, "PROJECT_SEEN_NOT_A_PARTICIPANT");
+    const s = w.projectStage.projectStage({ project: pid, viewer: "admin" });
+    assert.equal(s.ok === false ? s.reason : null, "PROJECT_SEEN_NOT_A_PARTICIPANT");
   }
   const p = await post(w), q = await post(w, { project: w.Q }, "dave");
   w.act(w.P, LAST + DAY);

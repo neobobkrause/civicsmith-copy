@@ -2,13 +2,14 @@
    attestation, publication, project-stage, signatures) on a real SQLite database (node:sqlite) standing in for a Durable Object's
    storage, answering as workerd's does (a cursor). Members, project participations and signer keys are rows of their
    modules' own tables, written as those modules' acts would leave them; a project and its records are real bundles
-   committed through record-core at stated instants, so the member acts (R8) are real history entries. project-stage's
-   layer-6 readers (`basisVersions`, `inquiry`) answer that a project holds no question, so its stage is decided by
-   rule 1 alone (the owner's recorded close). The timestamp authorities are STUBBED in every test (R15, R30): `tsa`
+   committed through record-core at stated instants, so the member acts (R8) are real history entries. project-stage
+   reaches its own readers (`basisVersions`, `inquiry`) on the same host; no project here holds a question, so its stage
+   is decided by rule 1 alone (the owner's recorded close). The timestamp authorities are STUBBED in every test (R15, R30): `tsa`
    answers each request with a well-formed RFC 3161 response bound to the digest it asked about, or refuses, and records
    every outbound call. The group slug is the fact `producingGroup` (promotion R40), registered as instance-setup does.
    Every test drives `network-notices` at its interface. */
 import { DatabaseSync } from "node:sqlite";
+import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { recordOf, RECORD_SCHEMA } from "../../../src/record-core/index.mjs";
 import { membershipOf } from "../../../src/membership/index.mjs";
@@ -179,6 +180,16 @@ export function tsa() {
   return t;
 }
 
+/** R10, R20, R21 (public-read R18): public-read serves one of this module's reads with no credential, and what it serves
+ *  is what the module itself answers.
+ * @param {World} w @param {string} name @param {unknown} expected @param {{readonly [field: string]: string}} [query]
+ * @returns {Promise<void>} */
+export async function assertServed(w, name, expected, query = {}) {
+  const a = await w.publicRead.publicRead(name, query);
+  assert.equal(a.ok, true, `${name} is served`);
+  assert.deepEqual(a.ok === true ? a.result : null, expected);
+}
+
 /** @param {WorldOptions} [options] @returns {World} */
 export function world({ key = true, slug = SLUG, before = null } = {}) {
   const st = storage();
@@ -200,9 +211,7 @@ export function world({ key = true, slug = SLUG, before = null } = {}) {
   /* the instance key (attestation R4–R6), handed to network-notices as its composition hands it in */
   const attestation = attestationOf(host, { record, provenance, signingKey: instanceKey, now: () => iso(clock.now) });
   const publication = publicationOf(host, { record, membership, promotion });
-  const projectStage = projectStageOf(host, { record, membership,
-    basisVersions: { projectQuestions: () => ({ items: [], cursor: null }), conclusionOf: () => null },
-    inquiry: { basisFor: () => null } });
+  const projectStage = projectStageOf(host, { record, membership });
   const publicRead = publicReadOf(host, { publication });
   /* docket (N520), the real module: R21 reads its signers (its R5). Its reevaluation registration (its R13) is a recorder. */
   const docket = docketOf(host, { record, membership, credentials, promotion, provenance, attestation, publication,
