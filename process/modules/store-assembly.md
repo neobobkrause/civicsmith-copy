@@ -1,8 +1,8 @@
-Length: 118 lines. Last section: "Suggestions".
+Length: 119 lines. Last section: "Suggestions".
 
 # store-assembly: requirements
 
-Next number: 101
+Next number: 102
 
 **Size (P6).** About 3,500 lines move: `plane`'s `store.mjs` (about 700 of 981), `pending.mjs` 830, `ask.mjs` 568, `wiring.mjs` 316, `transcribe.mjs` 223, `declarations.mjs` 192, `acquire-timings.mjs` 108, the rest under 100 each, and `control-plane`'s `owner-ops.mjs` 226; the glue and the world are new (about 300, test support about 250). Under 4,000: one reading. Paths `bio-plane/src/store-assembly/`, tests `bio-plane/test/m/store-assembly/`.
 
@@ -103,6 +103,7 @@ Terms. The **assembled store** is what `assembleStore` answers (R1). The **owner
 - **R97** [met] (was `plane` R9; K4433) It writes no row of its own save the owed-work ledger's tables (`keeps_pending`, `keeps_last`, `acquire_stages`, `job_unit_attempts`, `job_batches`, R74, R72), declared to `record-core`'s purge as a whole-store clear (K23); it mints no refusal and answers no op itself: every answer is a module's, through the route map or the door function. No place is named in its behaviour or outward text. A Cloudflare location hint is where the hosting platform runs the team's room, not a jurisdiction and not a place the product acts on (fix round 7, G3; K4752).
 - **R98** [met] (K624; K5046 (a)) The split is by copy, then delete. When the job closes `plane` holds the `Store` class, the Worker's entry (`index.mjs`, `door.mjs`, `watchdog.mjs`) and the deployment config, and none of `pending.mjs`, `ask.mjs`, `wiring.mjs`, `owners.mjs`, `stats.mjs`, `unpack.mjs`, `transcribe.mjs`, `casesweep.mjs`, `acquire-timings.mjs`, `register.mjs`, `declarations.mjs`, `declared.mjs` or `wizards.mjs`; `control-plane` holds no `owner-ops.mjs`; and no file imports a deleted path.
 - **R100** [met] (was `store-assembly` R100, its standing part; K861, K1416) The composition root registers each owner's exported share under the owner's name, so none is registered twice and none registers itself: the figure sources shaped as `record-core` R63's `counts(hid)` of `record-core`, `membership`, `run-productions`, `inquiry`, `basis-versions` and `observation-log` (asked of the owner's instance when the figures are read, never at registration, in the order `op=stats` has answered its keys), `inquiry`'s leg-grade resolver, and `store-door`'s promotion step at the rank `STEP_ORDER` gives it in R2's order. Every `op=stats` and purge-proof value and every step's order are as the owners' requirements state.
+- **R101** [not yet met] (placed by ARCH as a change of meaning; written here at the move to Process4 f597cc7, 15 Dec 2026) **`AssemblyOptions` hands on workers and acquisition** (step 2 of ARCH's decision "The ledger's acquisition run is handed in"; built once `store-services`' `PendingDeps.acquisition` has merged). `AssemblyOptions` has optional `workers` (`store-services`' `JobWorkers`) and `acquisition` (the kind of `store-services`' `PendingDeps.acquisition`), both handed to `pendingOf` where the holder is first made and offered through the test world; absent, the assembly behaves as before. The six tests that write `owedRun` or `owedFetch` onto `acquisition`'s instance (fix6-pending, world-options twice, fix4b-r77 three times) hand theirs in instead.
 
 ### Satisfies
 

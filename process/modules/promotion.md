@@ -1,8 +1,8 @@
-Length: 147 lines. Last section: "Suggestions".
+Length: 149 lines. Last section: "Suggestions".
 
 # promotion: requirements
 
-Next number: 62
+Next number: 64
 
 ## Public
 
@@ -145,3 +145,5 @@ The one write path by which a bundle enters or changes in the record. It holds t
 
 - **R60** [met] (T51; K4168; the T51 declaration pass; op-declarations R80, R81; op-grades R49, R50; test-support R15) **The module declares the ops it serves that the screens send.** `DECLARED_OPS` is exported beside the ops map: a frozen object keyed by the op's door name, each row `{classes, machineClasses?, mutating, weight, description, fields: {accepts, requires}}`, its class, weight and description copied from the op's existing rows and its fields read from the arm whole (the stamps and the shell's `reason` are not accepts unless the arm reads a `reason` of its own): `reopen`, `projectfork`. Test: `declaredOpHolds` for each, with only its requires, without each, and with a field outside its accepts (`declared-ops.test.mjs`).
 - **R61** [met] (T51, K4206; op-declarations R80; op-grades R49; test-support R15) The module declares `promote` in `DECLARED_OPS`, its class, mutating flag and weight copied from its existing rows, its `fields.accepts` the package fields the arm reads and `fields.requires` `files`, `meta` and `snapKey`. Test: `declaredOpHolds` for `promote` in `declared-ops.test.mjs` (R61).
+- **R62** [not yet met] (placed by ARCH as a change of meaning; written here at the move to Process4 f597cc7, 15 Dec 2026) **`promotionOf` states its host.** `promotionOf` accepts a host with storage, or the deps, with `record` and `membership` stated as the members `promotion` calls; the host was any object and `deps.record` and `deps.membership` were unknown. No change at run time.
+- **R63** [not yet met] (placed by ARCH as a change of meaning; written here at the move to Process4 f597cc7, 15 Dec 2026) **`PromotionDeps` states `record` and `membership`.** They are stated as the `record-core` and `membership` members `promotion` calls; they were unknown. No change at run time.
