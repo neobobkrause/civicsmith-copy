@@ -1,10 +1,14 @@
 # The required run of Process4 (build text 1, section 5). Copied into a product as
 # .github/workflows/module-tests.yml. GitHub requires the check named `module-tests`.
-# Tests run once, in the session that owns the work (`p4 test`), which writes the test record
-# on the pull request (<!-- process4-test-record -->). This run runs no test, no product code,
-# and installs none of the product's dependencies: with the read-only token it reads the job
-# block, the job's record and the test record, and passes where the scope is nothing or the
-# record stands for the head commit (`run verdict`).
+# Tests run once, in the session that owns the work (`p4 test`), which records the run in the
+# product's store and writes the verdict on the pull request: one comment beginning
+# <!-- process4-verdict -->, rewritten in place, naming the commit and pass, fail or none (no
+# tests needed; `p4 ready` writes it where the scope needs none). This run runs no test, no
+# product code, and installs none of the product's dependencies: with the read-only token it
+# reads the pull request as it is when the run reads it (its draft flag and its head, not as the
+# event that started the run gave them, so the order in which GitHub ends the runs of two close
+# events changes nothing) and that one comment, and passes where the pull request is a draft, or
+# where the comment's commit is the present head and its result pass or none (`run verdict`).
 # The tool is fetched at the commit the BASE branch's process.json names, so a pull request
 # cannot move the version that judges it.
 # The discipline gate (build text 7, sections 6 and 7): where the base's process.json names
@@ -27,6 +31,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,9 +65,29 @@ jobs:
           git clone -q "$REPO" "$RUNNER_TEMP/process4"
           git -C "$RUNNER_TEMP/process4" checkout -q "$COMMIT"
           (cd "$RUNNER_TEMP/process4/tool" && npm ci --no-audit --no-fund --loglevel=error)
-      # The discipline gate, by the base's tool, on a ready pull request of a prepared product.
+      # The pull request as it is now, its draft flag and its head, and the verdict, the comment
+      # beginning <!-- process4-verdict -->, written by the tool in the session that ran the tests (or
+      # by `p4 ready` where none are needed), are read with the read-only token, through gh's REST
+      # interface; the first comment is taken. Where the comment cannot be read, its file is left
+      # empty: no verdict. Where the pull request cannot be read, the step fails.
+      - name: the pull request now, and the verdict comment
+        id: now
+        if: steps.pin.outputs.none != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR" --jq '"draft=\(.draft)", "head=\(.head.sha)"' >> "$GITHUB_OUTPUT"
+          if ! gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+              --jq '.[] | select(.body | startswith("<!-- process4-verdict -->")) | .body' > "$RUNNER_TEMP/verdict.txt"; then
+            echo "::notice::the verdict comment could not be read"
+            : > "$RUNNER_TEMP/verdict.txt"
+          fi
+      # The discipline gate, by the base's tool, on a pull request of a prepared product that is ready
+      # now (its draft flag as the step above read it, not as the event gave it).
       - name: the discipline gate (doc check --strict --base, sizes --strict)
-        if: steps.pin.outputs.gate == 'true' && github.event.pull_request.draft != true
+        if: steps.pin.outputs.gate == 'true' && steps.now.outputs.draft != 'true'
         env:
           BASE: ${{ steps.pin.outputs.base }}
         run: |
@@ -75,43 +100,11 @@ jobs:
           echo "The base's process.json names \`governing\`: every governed home against the base $BASE, and every role against its budget, on the base's tool." | tee -a "$GITHUB_STEP_SUMMARY"
           node "$tool/p4.mjs" doc check --strict --base "$BASE"
           node "$tool/p4.mjs" sizes --strict
-      # A job's pull request carries its job block, the comment beginning <!-- process4-job -->,
-      # written by ARCH's session, and the job's record, the comment beginning
-      # <!-- process4-job-record -->, written by the job's (build text 5, section 5); any pull
-      # request that ran its tests carries its test record, the comment beginning
-      # <!-- process4-test-record -->. Each is read with the read-only token, through gh's REST
-      # interface; the first of each is taken. Where one cannot be read, its file is left empty:
-      # no job block, no job's record, or no record.
-      - name: the job block, the job's record and the test record
-        if: steps.pin.outputs.none != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        run: |
-          read_mark() {
-            if ! gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
-                --jq ".[] | select(.body | startswith(\"<!-- $1 -->\")) | .body" > "$2"; then
-              echo "::notice::the comment marked $1 could not be read"
-              : > "$2"
-            fi
-          }
-          : > "$RUNNER_TEMP/job-block.txt"
-          : > "$RUNNER_TEMP/job-record.txt"
-          case "$HEAD_REF" in job/*)
-            read_mark process4-job "$RUNNER_TEMP/job-block.txt"
-            read_mark process4-job-record "$RUNNER_TEMP/job-record.txt" ;;
-          esac
-          read_mark process4-test-record "$RUNNER_TEMP/test-record.txt"
       - name: the verdict
         if: steps.pin.outputs.none != 'true'
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          DRAFT: ${{ github.event.pull_request.draft }}
+          HEAD_SHA: ${{ steps.now.outputs.head }}
+          DRAFT: ${{ steps.now.outputs.draft }}
         run: |
           unset GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
-          node "$RUNNER_TEMP/process4/tool/p4.mjs" run verdict --base "$BASE" --base-ref "$BASE_REF" --branch "$HEAD_REF" --draft "$DRAFT" --head "$HEAD_SHA" --job-block "$RUNNER_TEMP/job-block.txt" --job-record "$RUNNER_TEMP/job-record.txt" --test-record "$RUNNER_TEMP/test-record.txt"
+          node "$RUNNER_TEMP/process4/tool/p4.mjs" run verdict --head "$HEAD_SHA" --draft "$DRAFT" --verdict "$RUNNER_TEMP/verdict.txt"
