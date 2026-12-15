@@ -1,8 +1,8 @@
-Length: 83 lines. Last section: "Suggestions".
+Length: 84 lines. Last section: "Suggestions".
 
 # calc-grammar: requirements
 
-Next number: 24
+Next number: 25
 
 **Size (P6).** About 800–1,200 lines (ladders §8.4).
 
@@ -67,6 +67,7 @@ The pure engine of calculation: it reads figures exactly as printed, holds them 
 - **R18** [met] No eval and no user code: no `eval`, `Function`, dynamic `import` or regular expression built from recipe text appears in the module; a recipe is data only.
 - **R19** [met] Pure and exact: no store, no network, no clock, no floating-point arithmetic on a figure's value; a test sums 10,000 two-decimal figures against a decimal reference with no difference.
 - **R20** [met] Every refusal and every undetermined answer says which kind of no and why; an undetermined value is never read as zero.
+- **R24** [not yet met] (placed by ARCH as a change of meaning; written here at the move to Process4 f597cc7, 15 Dec 2026) **`EvalOptions` states civil-time's kinds.** `EvalOptions.view` is stated as `civil-time`'s `View` and `EvalOptions.office` as `civil-time`'s `Office`, as `recipe.mjs` hands them to `civil-time`'s `span`; they were stated as `Data`. This narrows what `evaluate` accepts: its users, `calculations` among them, must already pass a `View` and an `Office`. No change at run time.
 
 ### Satisfies
 

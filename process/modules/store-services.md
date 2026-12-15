@@ -1,8 +1,8 @@
-Length: 162 lines. Last section: "Uses".
+Length: 163 lines. Last section: "Uses".
 
 # store-services: requirements
 
-Next number: 102
+Next number: 103
 
 ## Public
 
@@ -65,6 +65,7 @@ The record store's own services, split from `store-assembly` (P6): the ask, draf
 - **R88** [met] (was `control-plane` R117, R118) Two arms that exist once their getter is handed. `readheldfor` (store-internal, no spec, so no caller reaches it) asks `extraction.readHeld({sha, storeName})` for a capture held whole: `sha` and `store` the door's, from the capture's answer and the namespace it landed in (`store` defaulting to `bio`); it exists once `of.extraction` is handed. `projectlist` is `project-roster.projectList({viewer, limit, after, sharedDraftsOf})`, `sharedDraftsOf` the reader `review.sharedDraftsByProject(asked)`, with the request's fields unchanged; it replaces the roster's own arm (whose `env.sharedDraftsOf` the door never holds), and exists once `of.projectRoster` is handed. Test: through the real store `readheldfor` reaches extraction's one instance and `projectlist` answers `shared_drafts` from review; controls: a project with none answers `{count: 0, newest: null}`; neither getter is asked for another op.
 - **R89** [met] (was `control-plane` R71, in part) R6 spreads `ownerOps` after every owner's own map and before `store-door`'s `controlPlaneRoutes`: an op in both this map and an owner's own (`projectlist`) is answered by this one, and the others add routes no owner's map holds. Test: the route map holds each key once, `projectlist` among them, answered with `shared_drafts`.
 - **R101** [met] (store-assembly R95, for the files this module owns) **Words by key in the ask and draft paths.** `ask.mjs` holds no member-facing English: every refusal or detail sentence it answers is read through `setup-words` `word(key, vars)`, and the file holds only the keys. Test (`bio-plane/test/m/store-assembly/ask-words.test.mjs`): each key `ask.mjs` reads is asserted with `setup-words` `hasWord`; no test holds a sentence's English.
+- **R102** [not yet met] (placed by ARCH as a change of meaning; written here at the move to Process4 f597cc7, 15 Dec 2026) **`PendingDeps` takes acquisition's run handed in** (step 1 of ARCH's decision "The ledger's acquisition run is handed in"). `PendingDeps` has an optional member `acquisition { owedRun?, owedFetch? }`, each of `acquisition`'s own stated signature, used where handed in; where absent the ledger reads `owedRun` and `owedFetch` off `acquisition`'s instance or its export as before, so nothing changes at run time. The instance read in `pending.mjs` stays until `store-assembly`'s six tests have moved.
 
 ## Private
 
