@@ -1622,9 +1622,9 @@
       "path": "process/decisions/owner.md",
       "group": "indexes",
       "kind": "index",
-      "bytes": 3196,
+      "bytes": 3313,
       "header": null,
-      "lines": 34,
+      "lines": 35,
       "last_section": null,
       "homes": [
         {
@@ -1781,6 +1781,11 @@
           "subject": "The build texts for tonight's five fixes —",
           "line": 34,
           "key": "process/decisions/owner.md§the build texts for tonight s five fixes"
+        },
+        {
+          "subject": "The workflow change the new Process4 version needs",
+          "line": 35,
+          "key": "process/decisions/owner.md§the workflow change the new process4 version needs"
         }
       ]
     },
@@ -2245,6 +2250,22 @@
           "subject": "The purposes after converting every module",
           "line": 1,
           "key": "The purposes after converting every module"
+        }
+      ]
+    },
+    {
+      "path": "process/decisions/owner/the-workflow-change-the-new-process4-version-needs.md",
+      "group": "record-owner",
+      "kind": "subject",
+      "bytes": 1214,
+      "header": null,
+      "lines": 4,
+      "last_section": null,
+      "homes": [
+        {
+          "subject": "The workflow change the new Process4 version needs",
+          "line": 1,
+          "key": "The workflow change the new Process4 version needs"
         }
       ]
     },
