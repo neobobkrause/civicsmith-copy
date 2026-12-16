@@ -39,7 +39,36 @@ export const CHECK_KEY = /\bcheck\s*:/;
 const SCRIPTS = [/^[^/]+\/scripts\//, /^bio-plane\/src\/journey-check\/journey\.mjs$/];
 const EXCLUDED = [/(^|\/)test\//, /\.test\.mjs$/, /\.control\.mjs$/, /^bio-plane\/scripts\//, /^bio-plane\/migrate\//];
 
-/** The files R50 names, repository-relative and sorted, under `root` (a checkout of the repository). */
+/**
+ * @typedef {Object} CensusRow a row the census read: its table's key as `code`, a missing `where` or `translation` null
+ * @property {string} check
+ * @property {string} code
+ * @property {string | null} where
+ * @property {string | null} translation
+ * @property {string} file the repository-relative file whose export holds it
+ * @property {string} table the export's name
+ */
+/**
+ * @typedef {Object} RowLine what a census line is made of: any object carrying check, code, where, translation
+ * @property {string} check
+ * @property {string} code
+ * @property {string | null | undefined} [where]
+ * @property {string | null | undefined} [translation]
+ */
+/** @typedef {{ file: string, error: string }} Unimportable a file node could not import, and the first line of why */
+/** @typedef {{ file: string, checkKey: boolean }} ScriptFile a script left out, and whether its text holds a `check:` key */
+/**
+ * @typedef {Object} Census `censusRows`'s answer
+ * @property {string[]} files
+ * @property {CensusRow[]} rows
+ * @property {Unimportable[]} unimportable
+ * @property {string[]} blind
+ * @property {ScriptFile[]} scripts
+ */
+
+/** The files R50 names, repository-relative and sorted, under `root` (a checkout of the repository).
+ * @param {string} root
+ * @returns {string[]} */
 export function censusFiles(root) {
   const modules = JSON.parse(readFileSync(join(root, "build", "modules.json"), "utf8")).modules;
   const paths = [...new Set(modules.flatMap((m) => m.paths || []))];
@@ -47,22 +76,38 @@ export function censusFiles(root) {
     .split("\0").filter(Boolean);
   return [...new Set(tracked)].filter((f) => /\.(mjs|js)$/.test(f) && !EXCLUDED.some((re) => re.test(f))).sort();
 }
-/** R50's files that are scripts running when imported, beyond the two it names (see the header). */
+/** R50's files that are scripts running when imported, beyond the two it names (see the header).
+ * @param {string} f
+ * @returns {boolean} */
 export const isScript = (f) => SCRIPTS.some((re) => re.test(f));
 
+/** @param {unknown} v */
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
   && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
 
-/** The rows, as `{check, code, where, translation, file, table}`, and the files that could not be read. */
+/** The rows, as `{check, code, where, translation, file, table}`, and the files that could not be read.
+ * @param {string} root
+ * @returns {Promise<Census>} */
 export async function censusRows(root) {
   const files = censusFiles(root);
-  const seenTables = new Set(), seenRows = new Set(), rows = [], unimportable = [], blind = [], scripts = [];
+  /** @type {Set<unknown>} */
+  const seenTables = new Set();
+  /** @type {Set<unknown>} */
+  const seenRows = new Set();
+  /** @type {CensusRow[]} */
+  const rows = [];
+  /** @type {Unimportable[]} */
+  const unimportable = [];
+  /** @type {string[]} */
+  const blind = [];
+  /** @type {ScriptFile[]} */
+  const scripts = [];
   for (const f of files) {
     if (isScript(f)) { scripts.push({ file: f, checkKey: CHECK_KEY.test(readFileSync(join(root, f), "utf8")) }); continue; }
     let mod;
     try { mod = await import(pathToFileURL(join(root, f)).href); }
     catch (e) {
-      unimportable.push({ file: f, error: String(e && e.message || e).split("\n")[0].slice(0, 160) });
+      unimportable.push({ file: f, error: (String(e instanceof Error ? e.message || e : e).split("\n")[0] ?? "").slice(0, 160) });
       if (ROW_LITERAL.test(readFileSync(join(root, f), "utf8"))) blind.push(f);
       continue;
     }
@@ -84,13 +129,19 @@ export async function censusRows(root) {
   return { files, rows, unimportable, blind, scripts };
 }
 
+/** @param {RowLine} r
+ * @returns {string} */
 export const lineOf = (r) => JSON.stringify([r.check, r.code, r.where, r.translation]);
 /* R50 (N350): by check, then code, then the line itself, so no two rows ever tie and the digest never depends on the
    order the rows were read in. */
+/** @param {RowLine} a
+ * @param {RowLine} b */
 const byCheckCodeLine = (a, b) => (a.check < b.check ? -1 : a.check > b.check ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1
   : lineOf(a) < lineOf(b) ? -1 : lineOf(a) > lineOf(b) ? 1 : 0);
 
-/** R50's `{rows, digest}` over a list of rows (any objects carrying check, code, where, translation). */
+/** R50's `{rows, digest}` over a list of rows (any objects carrying check, code, where, translation).
+ * @param {RowLine[]} rows
+ * @returns {{ rows: number, digest: string, lines: string[] }} */
 export function censusOf(rows) {
   const lines = [...rows].sort(byCheckCodeLine).map(lineOf);
   return { rows: lines.length, digest: createHash("sha256").update(lines.join("\n"), "utf8").digest("hex"), lines };

@@ -21,7 +21,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..", "..");
-if (typeof Math.sumPrecise !== "function") Math.sumPrecise = (a) => { let s = 0; for (const x of a) s += x; return s; };
+if (typeof Math.sumPrecise !== "function") Math.sumPrecise = (/** @type {number[]} */ a) => { let s = 0; for (const x of a) s += x; return s; };
 const { getDocumentProxy, extractText } = await import(pathToFileURL(join(root, "pdf-worker/node_modules/unpdf/dist/index.mjs")).href);
 const { extractPdfStructure } = await import(pathToFileURL(join(root, "bio-plane/src/pdfstructure.mjs")).href);
 
@@ -35,6 +35,33 @@ const DOCS = [
       + "fy23-25-adopted-budget-book-final-reduced-size.pdf", pages: [1, 2, 11, 17, 137, 148, 196, 241, 283] },
 ];
 
+/**
+ * @typedef {Object} FixtureMarker a page's `no_text_layer` marker
+ * @property {number} page
+ * @property {string} reason
+ * @property {null} font
+ * @property {string} codes
+ * @property {number} count
+ */
+/**
+ * @typedef {Object} FixturePage a selected page's tier 2 text
+ * @property {number} page 0-based
+ * @property {string} text
+ * @property {FixtureMarker[]} undetermined
+ */
+/**
+ * @typedef {Object} Fixture what one `<key>.json` holds
+ * @property {string} key
+ * @property {string} url
+ * @property {string} sha256
+ * @property {string} fetched
+ * @property {string} producer
+ * @property {unknown} pages_in_document
+ * @property {FixturePage[]} pages
+ * @property {unknown[]} images
+ * @property {{ producer: string, pages: unknown[] }} [tier1]
+ */
+
 const dir = process.argv[2];
 for (const d of DOCS) {
   const bytes = new Uint8Array(readFileSync(join(dir, `${d.key}.pdf`)));
@@ -43,11 +70,13 @@ for (const d of DOCS) {
   const pdf = await getDocumentProxy(bytes.slice());
   const { text } = await extractText(pdf, { mergePages: false });
   const want = new Set(d.pages.map((p) => p - 1));
+  /** @type {FixturePage[]} */
   const pages = [];
   for (const i of [...want].sort((a, b) => a - b)) {
     const t = text[i] || "";
     pages.push({ page: i, text: t, undetermined: t.trim() ? [] : [{ page: i, reason: "no_text_layer", font: null, codes: "", count: 0 }] });
   }
+  /** @type {Fixture} */
   const out = { key: d.key, url: d.url, sha256, fetched: "2026-10-05", producer: "tier 2 (pdf-worker R9, unpdf)",
                 pages_in_document: s.pages, pages,
                 images: (s.images || []).filter((im) => want.has(im.page)) };

@@ -3,9 +3,21 @@
 import { writeFileSync } from "node:fs";
 const base = process.argv[2], out = process.argv[3];
 const mods = ["action-producers","affordances","interface-shell","notice-producers","screens-action","screens-daily","screens-entry","screens-inquiry","screens-intake","screens-investigate","screens-publish","screens-settings","screens-wizards","standards"];
+/**
+ * What the dump holds for one module. A row's key and en, a key list and a vocabulary's word are the module's own values,
+ * read through an import whose path is built at run time, so their kind is not stated here.
+ * @typedef {Object} ModuleDump
+ * @property {Array<{ key: unknown, en: unknown, prot?: boolean, table: string }>} rows
+ * @property {string[]} tables
+ * @property {Record<string, unknown[]>} keyLists
+ * @property {string[]} other
+ * @property {Record<string, Array<{ value: string, word: unknown, provisional: boolean }>>} [vocab]
+ */
+/** @type {Record<string, ModuleDump>} */
 const res = {};
 for (const m of mods) {
   const ns = await import(`${base}/bio-plane/src/${m}/words.mjs`);
+  /** @type {ModuleDump} */
   const r = { rows: [], tables: [], keyLists: {}, other: [] };
   for (const [name, v] of Object.entries(ns)) {
     if (m === "screens-inquiry" && name === "OWN") continue; // same rows as SCREEN_WORDS
@@ -18,8 +30,10 @@ for (const m of mods) {
     } else r.other.push(name + ":" + (Array.isArray(v) ? "array" : typeof v));
   }
   if (m === "affordances") {
-    const voc = ns.composedVocabularies(); r.vocab = {};
-    for (const [vn, o] of Object.entries(voc)) if (o && o.words) r.vocab[vn] = Object.entries(o.words).map(([val, w]) => ({ value: val, word: w.word, provisional: !!w.provisional }));
+    const voc = ns.composedVocabularies();
+    /** @type {Record<string, Array<{ value: string, word: unknown, provisional: boolean }>>} */
+    const vocab = r.vocab = {};
+    for (const [vn, o] of Object.entries(voc)) if (o && o.words) vocab[vn] = Object.entries(o.words).map(([val, w]) => ({ value: val, word: w.word, provisional: !!w.provisional }));
   }
   res[m] = r;
 }

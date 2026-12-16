@@ -31,7 +31,7 @@ for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { dispo
 
 for (const m of MEMBERS) {
   if (!existsSync(join(REAL_REPO, m))) continue;
-  cpSync(join(REAL_REPO, m), join(TREE, m), { recursive: true, filter: (src) => !SKIP.has(basename(src)) });
+  cpSync(join(REAL_REPO, m), join(TREE, m), { recursive: true, filter: /** @param {string} src */ (src) => !SKIP.has(basename(src)) });
   if (existsSync(join(REAL_REPO, m, "node_modules"))) symlinkSync(join(REAL_REPO, m, "node_modules"), join(TREE, m, "node_modules"), "dir");
 }
 

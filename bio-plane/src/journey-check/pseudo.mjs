@@ -17,10 +17,12 @@ const RUN = /[A-Za-z]{2,}(?:[  ,'’-]+[A-Za-z]+){2,}/g;
 
 /* The letters pseudo puts in place of Latin ones (and its padding), found by asking `pseudo` itself. */
 const PSEUDO_LETTERS = new Set([...pseudo("abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")].filter((c) => !/[\x00-\x7f]/.test(c)));
+/** @param {string} s @returns {boolean} */
 const isPseudoGroup = (s) => [...s].some((c) => PSEUDO_LETTERS.has(c));
 
 /* `text` with every pseudo sentence taken out: an outermost `[…]` group holding a pseudo letter, the values filled into
    the sentence (plain ASCII, whatever their words) with it. Each removed character is a space. */
+/** @param {string} text @returns {string} */
 export function withoutPseudo(text) {
   const t = String(text);
   const keep = [...t];
@@ -37,6 +39,7 @@ export function withoutPseudo(text) {
 
 /* Escaped sentences in `text`: `[{text}]`, the pseudo sentences (and what is filled into them) and the data `entered`
    (strings the walk typed) taken out first. */
+/** @param {string} text @param {{entered?: readonly string[]}} [options] @returns {{text: string}[]} */
 export function escapedIn(text, { entered = [] } = {}) {
   let t = withoutPseudo(String(text).replace(/\s+/g, " "));
   for (const e of entered.filter((x) => typeof x === "string" && x.length >= 3)) t = t.split(e).join(" ");
@@ -58,6 +61,11 @@ export const DATA = Object.freeze([
 /* The page's drawn text nodes holding an escaped sentence: `[{element, text}]`, `element` as a person finds it (the tag, id
    and first class). Script, style, form values, `DATA` and the `entered` data are not read; `security`'s catalogue fold, drawn closed,
    is opened first (R29 (c)); a pseudo sentence and what is filled into it are not escaped. */
+/**
+ * @param page the Playwright page
+ * @param {{entered?: readonly string[]}} [options]
+ * @returns {Promise<{element: string, text: string}[]>}
+ */
 export async function escapedOnPage(page, { entered = [] } = {}) {
   const blocks = await page.evaluate(([data]) => {
     for (const d of document.querySelectorAll('[data-screen="security"] details[data-fold="add"]')) d.open = true;
@@ -78,6 +86,7 @@ export async function escapedOnPage(page, { entered = [] } = {}) {
     }
     return [...blocks.values()];
   }, [DATA]);
+  /** @type {{element: string, text: string}[]} */
   const out = [];
   const typed = entered.filter((x) => typeof x === "string" && x.length >= 3);
   for (const parts of blocks) {
@@ -98,45 +107,69 @@ export async function escapedOnPage(page, { entered = [] } = {}) {
 /* ---- the sentences of the list, made pseudo wherever they arrive from ---- */
 
 const SIMPLE = /\{[A-Za-z0-9_]+\}/g;
+/** @param {string} s @returns {string} */
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * A sentence of the list with placeholders, as a pattern: the expression matching it filled, its placeholders' names in
+ * order, the sentence made pseudo, the length of its literal text, its literal parts, and its first and last.
+ * @typedef {Object} SentencePattern
+ * @property {RegExp} re
+ * @property {string[]} names
+ * @property {string} made
+ * @property {number} size
+ * @property {string[]} parts
+ * @property {string} first
+ * @property {string} last
+ */
+/** @type {{exact: Map<string, string>, patterns: SentencePattern[]} | null} */
 let known = null;
 
 /* The list's English: each plain sentence (two words or more) by itself, each with placeholders as a pattern (its literal
    text at least eight characters, so a row that is all fill matches nothing), the longest pattern first. */
+/** @returns {{exact: Map<string, string>, patterns: SentencePattern[]}} */
 function sentences() {
   if (known) return known;
-  const exact = new Map(), patterns = [];
+  /** @type {Map<string, string>} */
+  const exact = new Map([]);
+  /** @type {SentencePattern[]} */
+  const patterns = [];
   for (const row of WORD_ROWS) {
     const en = row[1];
     if (typeof en !== "string" || /\{[^}]*,/.test(en)) continue;
-    const names = [...en.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map((m) => m[1]);
+    const names = [...en.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map((m) => m[1] ?? "");
     if (!names.length) { if (/\S\s+\S/.test(en)) exact.set(en, pseudo(en)); continue; }
     const literal = en.split(SIMPLE);
     if (literal.join("").trim().length < 8) continue;
     patterns.push({ re: new RegExp("^" + literal.map(esc).join("(.+?)") + "$", "s"), names, made: pseudo(en), size: literal.join("").length,
-      parts: literal.filter(Boolean), first: literal[0], last: literal[literal.length - 1] });
+      parts: literal.filter(Boolean), first: literal[0] ?? "", last: literal[literal.length - 1] ?? "" });
   }
   patterns.sort((a, b) => b.size - a.size);
   return (known = { exact, patterns });
 }
 
 /* The list's sentence patterns, longest first: each `{re, names, made, size, parts, first, last}`. */
+/** @returns {SentencePattern[]} */
 export const sentencePatterns = () => sentences().patterns;
 
 /* What each string was made into (R30): the shell reads the whole list on every page, so a string recurs, and the answer of
    a string is the same each time. */
-const made = new Map();
+/** @type {Map<string, string>} */
+const made = new Map([]);
 
 /* A string of an answer made pseudo when it is a sentence of the list, filled or not; any other string is as it was. A
    pattern is tried only by a string that starts with its first literal part, ends with its last and holds every other
    (R30: the expression cannot match otherwise, so the result is the one of trying every pattern). No length bounds a
    sentence: the list's longest are over 900 characters, and the cost is bounded by the pattern tries, not the length. */
+/** @template T @param {T} s @returns {T | string} */
 export function pseudoString(s) {
   if (typeof s !== "string" || s.length < 5 || s.startsWith("[")) return s;
   const { exact, patterns } = sentences();
-  if (exact.has(s)) return exact.get(s);
+  const listed = exact.get(s);
+  if (listed !== undefined) return listed;
   if (!/\S\s+\S/.test(s)) return s;
-  if (made.has(s)) return made.get(s);
+  const before = made.get(s);
+  if (before !== undefined) return before;
+  /** @type {string} */
   let answer = s;
   for (const p of patterns) {
     if (!s.startsWith(p.first) || !s.endsWith(p.last) || !p.parts.every((x) => s.includes(x))) continue;
@@ -148,6 +181,7 @@ export function pseudoString(s) {
 }
 
 /* A JSON value with each of its strings that is a keyed sentence made pseudo (R29 (a)): the answer of an op a screen fetches. */
+/** @param {unknown} v @returns {unknown} */
 export function pseudoValue(v) {
   if (typeof v === "string") return pseudoString(v);
   if (Array.isArray(v)) return v.map(pseudoValue);
@@ -156,19 +190,26 @@ export function pseudoValue(v) {
 }
 
 /* The body of an answer as text: made pseudo when it is JSON, else as it was. */
+/** @param {string} body @returns {string} */
 export function pseudoJson(body) {
   try { return JSON.stringify(pseudoValue(JSON.parse(String(body)))); } catch { return String(body); }
 }
 
 /* The page's words with every sentence made pseudo: `["key","en"` pairs of `interfacePage`'s data, each `en` of a key the list
    holds replaced by `pseudo(en)`. Answers the transformed body. */
+/** @type {Set<string> | null} */
 let rows = null;
+/** @param {string} body @returns {Promise<string>} */
 export async function pseudoBody(body) {
   rows ||= new Set(WORD_ROWS.map((r) => r[0]));
-  return String(body).replace(/\["([A-Za-z0-9_.:-]+)","((?:[^"\\]|\\.)*)"/g, (m, key, en) => {
-    if (!rows.has(key)) return m;
+  const held = rows;
+  return String(body).replace(/\["([A-Za-z0-9_.:-]+)","((?:[^"\\]|\\.)*)"/g, (/** @type {string} */ m, /** @type {string} */ key, /** @type {string} */ en) => {
+    if (!held.has(key)) return m;
+    /** @type {unknown} */
     let plain;
     try { plain = JSON.parse(`"${en}"`); } catch { return m; }
+    /* a JSON string literal reads as a string: the check only says so to the checker */
+    if (typeof plain !== "string") return m;
     return `["${key}",${JSON.stringify(pseudo(plain))}`;
   });
 }
@@ -176,6 +217,11 @@ export async function pseudoBody(body) {
 /* Routes a browser context's documents, scripts and fetches of `host` through `fetchCopy` and answers them with pseudo words (R29 (a)):
    the word pairs of a document or of the shell's own script (the page's words stand in that script since interface-shell's fix
    round 3, R1: the page carries no words itself), and the JSON a screen fetches; all else falls back to the routes before it. */
+/**
+ * @param context the Playwright browser context
+ * @param {{host: string | null, fetchCopy: (request: Request) => Promise<Response>}} options
+ * @returns {Promise<void>}
+ */
 export async function pseudoRoute(context, { host, fetchCopy }) {
   await context.route("**/*", async (r) => {
     const req = r.request();
@@ -186,11 +232,13 @@ export async function pseudoRoute(context, { host, fetchCopy }) {
     const script = type === "script" && req.method() === "GET";
     if (!doc && !script && type !== "fetch" && type !== "xhr") return r.fallback();
     const { "accept-encoding": _ignored, ...asked } = req.headers();   /* no compression asked of the copy: the answer is read and rewritten here */
+    /** @type {{method: string, headers: Record<string, string>, body?: Uint8Array, signal?: AbortSignal, redirect?: string}} */
     const init = { method: req.method(), headers: asked };
     const sent = req.postDataBuffer();
     if (sent && !["GET", "HEAD"].includes(req.method())) init.body = sent;
     const res = await fetchCopy(new Request(req.url(), init));
     const ct = res.headers.get("content-type") || "";
+    /** @type {Record<string, string>} */
     const headers = {};
     res.headers.forEach((v, k) => { if (k !== "set-cookie" && k !== "content-encoding" && k !== "content-length") headers[k] = v; });
     const cookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];

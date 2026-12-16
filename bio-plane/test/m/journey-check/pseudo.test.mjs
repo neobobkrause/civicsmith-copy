@@ -27,7 +27,7 @@ const { default: OAKLAND } = await import("../../../../jurisdictions/profiles/oa
 
 const SCREENS = [...ENTRY, ...SETTINGS, ...DAILY];
 const FOUNDER = { ...ADMIN, member: "admin", handle: "rosa", rootOfTrust: true };
-const CSS = ["civicsmith.css", "shell.css"].map((f) => ASSET_FILES[f].body.replace(/url\([^)]*\)/g, "none")).join("\n");
+const CSS = /** @type {("civicsmith.css" | "shell.css")[]} */ (["civicsmith.css", "shell.css"]).map((f) => ASSET_FILES[f].body.replace(/url\([^)]*\)/g, "none")).join("\n");
 
 let B;
 before(async () => { B = await browser(); });
@@ -76,6 +76,7 @@ const pseudoAnswers = (table) => Object.fromEntries(Object.entries(table).map(([
 
 /* A screen drawn by the interface's own page under the pseudo rows, then read in a browser with the interface's stylesheets.
    `plane` is the table the screen reads; `pseudoed: false` leaves the answers as the plane gave them. */
+/** @param {string} path */
 async function drawn(path, { plane = PLANE, pseudoed = true, beside = "", at = "</main>", entered = [] } = {}) {
   /* interface-shell R1, R2: the page loads the shell's script from an external element, so the words are in that script, which is
      made pseudo here and run by the page (the harness's own run is off) */
@@ -95,10 +96,11 @@ async function drawn(path, { plane = PLANE, pseudoed = true, beside = "", at = "
 }
 
 const SENTENCE = "Please sign in again now";
+/** @param {{ element: string, text: string }[]} found */
 const reported = (found) => found.map((f) => `${f.element}: ${f.text}`);
 
 test("R29 (a): a keyed sentence is made pseudo wherever it arrives from, in a document's word pairs or in an answer a screen fetches; any other string is left alone", async () => {
-  const row = WORD_ROWS.find((r) => /^[A-Za-z ,']{12,60}$/.test(r[1]) && /\S\s+\S/.test(r[1]));
+  const row = WORD_ROWS.find((r) => /^[A-Za-z ,']{12,60}$/.test(r[1]) && /\S\s+\S/.test(r[1])) ?? assert.fail("the list holds no plain sentence of 12 to 60 letters");
   const made = pseudoString(row[1]);
   assert.notEqual(made, row[1]);
   assert.deepEqual(escapedIn(made), []);
@@ -114,10 +116,11 @@ test("R29 (a): a keyed sentence is made pseudo wherever it arrives from, in a do
   const filled = CATALOGUE.offered.flatMap((t) => t.config.map((c) => c.label)).find((l) => /one of/.test(l));
   assert.ok(filled && pseudoString(filled) !== filled, filled);
   /* control: the page's word pairs of a key the list holds are altered, any other key's are left */
-  const key = WORD_ROWS[0][0];
-  const out = await pseudoBody(`x = [["${key}",${JSON.stringify(WORD_ROWS[0][1])}],["not.a.key","Plain words here"]]`);
+  const first = WORD_ROWS[0] ?? assert.fail("the list holds no row");
+  const key = first[0];
+  const out = await pseudoBody(`x = [["${key}",${JSON.stringify(first[1])}],["not.a.key","Plain words here"]]`);
   assert.ok(out.includes('["not.a.key","Plain words here"]'));
-  assert.ok(!out.includes(JSON.stringify(WORD_ROWS[0][1])) || WORD_ROWS[0][1].length < 2);
+  assert.ok(!out.includes(JSON.stringify(first[1])) || first[1].length < 2);
 });
 
 test("R29 (b): a pseudo sentence and what is filled into it are not escaped; a sentence beside it is", () => {

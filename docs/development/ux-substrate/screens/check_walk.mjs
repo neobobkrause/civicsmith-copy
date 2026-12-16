@@ -9,6 +9,7 @@ const { chromium } = require(process.env.PW || 'playwright');
 const here = path.dirname(url.fileURLToPath(import.meta.url));
 const AI_ONLY = new Set(['ask', 'airunopen', 'suggest', 'airunclose', 'optionadopt', 'optionpropose', 'planask', 'translationdraft', 'groupdescriptiondraft', 'writinghelp', 'pagetranscribe', 'whatchangedpropose', 'accountpropose']);
 const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1400, height: 1000 } });
+/** @type {string[]} the page's script errors */
 const errs = []; p.on('pageerror', e => errs.push(e.message));
 await p.goto('file://' + path.join(here, '..', 'layouts.html')); await p.waitForTimeout(300);
 const out = await p.evaluate((aiOnly) => { const AI_ONLY = new Set(aiOnly);

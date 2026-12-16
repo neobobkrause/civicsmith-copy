@@ -218,22 +218,39 @@ const STEPS_WORK = join(MEMBER, "..", "agent-steps", "src", "work.mjs");
 const WORK = mkdtempSync(join(tmpdir(), "fl3-control-"));
 process.on("exit", () => { try { rmSync(WORK, { recursive: true, force: true }); } catch { /* */ } });
 
+/** @param {Buffer} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const only = process.argv.slice(2).filter((a) => !a.startsWith("-"));
 
 let armsRun = 0, armsAsDeclared = 0;
+/** @type {string[]} */
 const findings = [];
 
 /* ------------------------------------------------------------- the runners */
 
 /* A suite that DIED mid-run reports no tail line at all, and reading that as
    "0 failures" is how a control once read a whole file as "stayed GREEN". */
+/**
+ * One run of a suite or a module test: whether it reached its tally, the tally (fail -1 where it died), its failing
+ * lines or test names, its output.
+ * @typedef {Object} SuiteRun
+ * @property {boolean} ran
+ * @property {number} pass
+ * @property {number} fail
+ * @property {string[]} failed
+ * @property {string} out
+ */
+/**
+ * @param {string} file
+ * @param {string} label
+ * @returns {SuiteRun}
+ */
 function runNamed(file, label) {
   const r = spawnSync(process.execPath, [join(HERE, file)], { cwd: MEMBER, encoding: "utf8" });
   const out = (r.stdout || "") + (r.stderr || "");
   const m = out.match(new RegExp(`${label}:\\s*(\\d+) passed,\\s*(\\d+) failed`));
-  const failed = [...out.matchAll(/^\s*FAIL\s+(.+)$/gm)].map((x) => x[1].trim());
-  return m ? { ran: true, pass: +m[1], fail: +m[2], failed, out }
+  const failed = [...out.matchAll(/^\s*FAIL\s+(.+)$/gm)].map((x) => (x[1] ?? "").trim());
+  return m ? { ran: true, pass: Number(m[1]), fail: Number(m[2]), failed, out }
            : { ran: false, pass: 0, fail: -1, failed, out };
 }
 const runHarness = () => runNamed("harness.test.mjs", "harness");
@@ -254,14 +271,18 @@ const runReq = () => runNamed("requirements.test.mjs", "requirements");
    exit, read back from the run's row), and, for the deployment order's pins on this member, `requirements.test.mjs`
    (R14, R42, R44). A module test is named by its test's title; a file that did not report a tally (it died, or
    never ran) reads `fail: -1`, the same rule as above. */
+/**
+ * @param {string} rel
+ * @returns {SuiteRun}
+ */
 function runModule(rel) {
   const r = spawnSync(process.execPath, ["--test", "--test-reporter=spec", join(PLANE, "test", "m", rel)],
     { cwd: REPO, encoding: "utf8" });
   const out = (r.stdout || "") + (r.stderr || "");
   const p = out.match(/^ℹ pass (\d+)$/m), f = out.match(/^ℹ fail (\d+)$/m);
-  const failed = [...new Set([...out.matchAll(/^\s*✖ (.+?) \([\d.]+m?s\)$/gm)].map((x) => x[1].trim())
+  const failed = [...new Set([...out.matchAll(/^\s*✖ (.+?) \([\d.]+m?s\)$/gm)].map((x) => (x[1] ?? "").trim())
     .filter((name) => !name.endsWith(".mjs")))];
-  return p && f ? { ran: true, pass: +p[1], fail: +f[1], failed, out }
+  return p && f ? { ran: true, pass: Number(p[1]), fail: Number(f[1]), failed, out }
                 : { ran: false, pass: 0, fail: -1, failed, out };
 }
 const runRules = () => runModule("run-rules/rules.test.mjs");
@@ -291,6 +312,18 @@ const AIRUN = join(PLANE, "src", "run-rules", "rules.mjs");
    sha256 alone it would have passed, because the hash it compared against was
    taken correctly. Recorded rather than smoothed. */
 let snapshots = 0;
+/**
+ * A file's pristine bytes, the path of their per-snapshot copy, and their sha256.
+ * @typedef {Object} Original
+ * @property {string} file
+ * @property {Buffer} bytes
+ * @property {string} copy
+ * @property {string} sha
+ */
+/**
+ * @param {string} file
+ * @returns {Original}
+ */
 function takeOriginal(file) {
   const bytes = readFileSync(file);
   const copy = join(WORK, `${++snapshots}-${file.replace(/[^\w]/g, "_")}.orig`);
@@ -298,6 +331,10 @@ function takeOriginal(file) {
   return { file, bytes, copy, sha: sha(bytes) };
 }
 
+/**
+ * @param {Original} orig
+ * @returns {string}
+ */
 function restore(orig) {
   writeFileSync(orig.file, orig.bytes);
   const hashOk = sha(readFileSync(orig.file)) === orig.sha;
@@ -312,6 +349,12 @@ function restore(orig) {
   return "restore verified (sha256 + cmp)";
 }
 
+/**
+ * @param {string} file
+ * @param {string} find
+ * @param {string} replace
+ * @returns {{ armed: boolean, hits: number }}
+ */
 function patch(file, find, replace) {
   const src = readFileSync(file, "utf8");
   const n = src.split(find).length - 1;
@@ -320,6 +363,25 @@ function patch(file, find, replace) {
   return { armed: true, hits: 1 };
 }
 
+/**
+ * What an arm saw, and whether that is what it declared.
+ * @typedef {{ observed: string, asDeclared: boolean }} Verdict
+ */
+/**
+ * An arm: what it breaks, what must and must not fail, and how it is measured; a retired arm says why instead of a run.
+ * @typedef {Object} ArmSpec
+ * @property {string} id
+ * @property {string} subject
+ * @property {string} what
+ * @property {string} mustFail
+ * @property {string} mustNot
+ * @property {string} file
+ * @property {string} find
+ * @property {string} replace
+ * @property {() => Verdict} [run]
+ * @property {string} [retired]
+ */
+/** @param {ArmSpec} spec */
 function arm({ id, subject, what, mustFail, mustNot, file, find, replace, run, retired }) {
   if (only.length && !only.includes(id)) return;
   /* An arm whose subject no longer exists says so rather than reading its absence as a finding (N421 retired one). */
@@ -340,8 +402,13 @@ function arm({ id, subject, what, mustFail, mustNot, file, find, replace, run, r
     return;
   }
 
+  /** @type {Verdict} */
   let result;
-  try { result = run(); }
+  try {
+    /* Only a retired arm carries no run, and it returned above: called without one, it throws as calling undefined. */
+    if (run === undefined) throw new TypeError("run is not a function");
+    result = run();
+  }
   finally { console.log(`    ${restore(orig)}`); }
 
   console.log(`    OBSERVED       : ${result.observed}`);
@@ -352,6 +419,10 @@ function arm({ id, subject, what, mustFail, mustNot, file, find, replace, run, r
   }
 }
 
+/**
+ * @param {SuiteRun} r
+ * @param {RegExp} re
+ */
 const anyFailed = (r, re) => r.failed.some((l) => re.test(l));
 
 /* ============================================================================

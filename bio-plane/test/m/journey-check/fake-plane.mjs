@@ -15,10 +15,15 @@ import { createServer } from "node:http";
 import { word } from "../../../src/setup-words/index.mjs";
 import { wordOf, publicPages } from "../../../src/journey-check/checks.mjs";
 import { registryScreens } from "../../../src/journey-check/screens.mjs";
+/** @import { IncomingMessage } from "node:http" */
 
 /* R24: a published case as the public frame draws it, signed out: the minimum strength, the filtered view's notice and its way back,
    a finding's page, a press on Print the case, and the footer's signing line; `bad` makes setting the minimum send a request */
 export const PUBLISHED_PATH = "/app/published/c1";
+/**
+ * @param {{ bad?: boolean }} [options]
+ * @returns {string} the published case's page
+ */
 export function publishedPage({ bad = false } = {}) {
   const whole = `<h1>Case</h1><label for="min">${word("screen.published.show.only.findings.this.strong")}</label><select id="min"><option>Any</option><option>Firm</option></select>
 <p id="notice" hidden>${word("screen.published.this.is.part.of.the.many", { n: 1, total: 3, hidden: 2 })} <a id="back" href="${PUBLISHED_PATH}">${word("screen.published.back.to.the.whole.case")}</a></p>
@@ -49,10 +54,40 @@ const FLAW = {
   words: "<p>Could not read this, because NO_CALC.</p>",
 };
 
+/**
+ * @typedef {Object} FakePlaneOptions
+ * @property {Record<string, boolean>} [admins] the handles drawn as administrators
+ * @property {Record<string, string>} [flaws] one flaw per screen: "wide" | "tabs" | "band" | "class" | "words"
+ * @property {boolean} [adminActs]
+ * @property {boolean} [assistantControls]
+ * @property {boolean | "project" | "blockonly"} [doors]
+ * @property {boolean} [signPage]
+ * @property {boolean} [dashNothing]
+ * @property {boolean} [published]
+ * @property {boolean} [askControl]
+ */
+/**
+ * @typedef {Object} FakePlane
+ * @property {string} base the plane's origin
+ * @property {string[]} seen each request, as "<method> <path and query>[ AUTH]"
+ * @property {string[]} codes each code the plane was sent
+ * @property {string[]} ops the ops the plane answers itself
+ * @property {() => Promise<unknown>} close
+ */
+/** @typedef {(req: IncomingMessage, json: (o: object) => void) => Promise<void>} Handler */
 // fixtures-own: harness journey-check walks a served plane and imports no module (K3100, K5062); the ops and codes of this table are held equal to the real ones by tables.mjs
+/**
+ * @param {FakePlaneOptions} [options]
+ * @returns {Promise<FakePlane>}
+ */
 export async function fakePlane({ admins = {}, flaws = {}, adminActs = true, assistantControls = false, doors = true, signPage = false, dashNothing = false, published = false, askControl = false } = {}) {
-  const seen = [], codes = [];
-  const sessions = new Map();
+  /** @type {string[]} */
+  const seen = [];
+  /** @type {string[]} */
+  const codes = [];
+  /** @type {Map<string, string>} */
+  const sessions = new Map([]);
+  /** @param {string} body */
   const page = (body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Civicsmith</title><link rel="stylesheet" href="/app/assets/civicsmith.css"></head><body>${body}</body></html>`;
   const front = page(`<main id="cs-main" class="cs-main" data-screen="front"><h1 class="t-title">Sign in</h1>
@@ -99,35 +134,43 @@ var STEPS = {
     + '<p id="mc-link" hidden><a href="https://claude.ai/oauth/authorize?code=true" target="_blank">Open it in a new tab</a></p>'
     + '<input id="mc-code0" type="password"><button class="cs-btn" data-act="subscriptionsignin" type="button">Connect</button><p id="mc-done" hidden>' + W.connected + '</p>' : ''),
 };</script>`);
+  /** @param {IncomingMessage} req */
   const bodyOf = async (req) => { let body = ""; for await (const c of req) body += c; return body; };
   /* the ops this plane answers itself, by their names (tables.test.mjs holds them to the plane's declared ops); any other op answers `ok` */
   // fixtures-own: harness journey-check walks a served plane and imports no module (K3100, K5062); the ops and codes of this table are held equal to the real ones by tables.mjs
+  /** @type {Record<string, Handler>} */
   const handlers = {
     bootstrap: async (req, json) => json({ ok: true, test_instance: true }),
     login: async (req, json) => {
-      const { handle } = JSON.parse(await bodyOf(req));
+      const { handle } = /** @type {{ handle: string }} */ (JSON.parse(await bodyOf(req)));
       const token = "tok" + sessions.size;
       sessions.set(token, handle);
       return json({ ok: true, token });
     },
     // fixtures-own: harness journey-check walks a served plane and imports no module (K3100, K5062); the ops and codes of this table are held equal to the real ones by tables.mjs
     subscriptionsignin: async (req, json) => {
-      codes.push(JSON.parse(await bodyOf(req)).code);
+      codes.push(/** @type {{ code: string }} */ (JSON.parse(await bodyOf(req))).code);
       return json({ ok: true, result: { connected: true } });
     },
     whoami: async (req, json) => {
-      const handle = sessions.get((req.headers.authorization || "").replace(/^Bearer /, ""));
-      return json({ ok: true, result: { session: true, member: "m-" + handle, handle, administer: !!admins[handle] } });
+      const handle = sessions.get(String(req.headers.authorization || "").replace(/^Bearer /, ""));
+      return json({ ok: true, result: { session: true, member: "m-" + handle, handle, administer: !!admins[String(handle)] } });
     },
   };
   const server = createServer(async (req, res) => {
-    const u = new URL(req.url, "http://x");
+    const u = new URL(String(req.url), "http://x");
     seen.push(`${req.method} ${u.pathname}${u.search}${req.headers.authorization ? " AUTH" : ""}`);
+    /**
+     * @param {number} status
+     * @param {string} type
+     * @param {string} body
+     */
     const send = (status, type, body) => { res.writeHead(status, { "content-type": type }); res.end(body); };
+    /** @param {object} o */
     const json = (o) => send(200, "application/json", JSON.stringify(o));
     if (u.pathname === "/api/") {
       const op = u.searchParams.get("op");
-      if (Object.hasOwn(handlers, op)) return handlers[op](req, json);
+      if (op !== null && Object.hasOwn(handlers, op)) return handlers[op]?.(req, json);
       return json({ ok: true });
     }
     if (published && u.pathname === PUBLISHED_PATH) return send(200, "text/html", publishedPage());
@@ -139,6 +182,10 @@ var STEPS = {
     if (u.pathname === "/app" || u.pathname.startsWith("/app/")) return send(200, "text/html", app);
     send(404, "text/plain", "not found");
   });
-  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-  return { base: `http://127.0.0.1:${server.address().port}`, seen, codes, ops: Object.keys(handlers), close: () => new Promise((ok) => server.close(ok)) };
+  /** @type {Promise<void>} */
+  const listening = new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  await listening;
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("the fake plane listens on no port");
+  return { base: `http://127.0.0.1:${address.port}`, seen, codes, ops: Object.keys(handlers), close: () => new Promise((ok) => server.close(ok)) };
 }

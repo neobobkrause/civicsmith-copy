@@ -4,6 +4,7 @@
 export const SIGNIN_PAGE = "https://claude.ai/oauth/authorize";
 export const SIGNIN_ADDRESS = SIGNIN_PAGE + "?code=true&client_id=journey-check-local-arm";
 
+/** @returns {Response} */
 export function signinPage() {
   const code = "journey-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("")
     + "#state-" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");

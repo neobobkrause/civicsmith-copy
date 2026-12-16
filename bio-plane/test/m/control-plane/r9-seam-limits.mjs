@@ -33,10 +33,13 @@ import { CAPTURE_SCREEN } from "../../../src/screens-intake/capture.mjs";
 import { READING_DEFER_OTHER_BYTES } from "../../../src/control-plane/reading-gate.mjs";
 import { makeKit } from "./r8-kit.mjs";
 import { wrapScript, readCalls } from "./wrap-entry.mjs";
+/** @import { OwnerGetters } from "../../../src/store-assembly/owner-ops.mjs" */
 
 const MiB = 1048576;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+/** @param {Uint8Array} b */
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+/** @param {string} t */
 const te = (t) => new TextEncoder().encode(t);
 
 /* ============================================================================================================================================================
@@ -48,33 +51,43 @@ const te = (t) => new TextEncoder().encode(t);
    64 KiB or more: the byte/MiB scale of the table's rows. A constant read through `boundOf`/`statement`, or derived from another constant, is not a number and is not seen. */
 export const CEILING_MIN = 65536;
 const NAME = /(?:_MAX|_MIN|_BOUND|_BOUNDS|_LIMIT|_CEILING|_CAP|_BYTES|_SIZE|_BUDGET)$|^(?:MAX|MIN|LIMIT)_/;
+/** @type {Readonly<{[unit: string]: number}>} */
 const UNITS = Object.freeze({ KiB: 1024, MiB: 1048576, GiB: 1073741824, KB: 1024, MB: 1048576, GB: 1073741824 });
+/** @param {string} src @returns {number | null} */
 function arithmetic(src) {
   const toks = src.match(/[A-Za-z_][A-Za-z0-9_]*|\d[\d_]*|\*\*|<<|>>|[-+*/()]/g);
   if (!toks || toks.join("") !== src.replace(/\s+/g, "")) return null;
   let expr = "";
   for (const t of toks) {
-    if (/^[A-Za-z_]/.test(t)) { if (!Object.hasOwn(UNITS, t)) return null; expr += UNITS[t]; } else expr += t.replace(/_/g, "");
+    if (/^[A-Za-z_]/.test(t)) { const unit = Object.hasOwn(UNITS, t) ? UNITS[t] : undefined; if (unit === undefined) return null; expr += unit; } else expr += t.replace(/_/g, "");
   }
   try { const v = Function(`"use strict";return (${expr})`)(); return typeof v === "number" && Number.isFinite(v) ? v : null; } catch { return null; }
 }
+/** A ceiling constant the grep found: its name, its line (from 1), what it is set to, and that figure's value. @typedef {{name: string, line: number, rhs: string, value: number}} CeilingConstant */
+/** @param {string} text @param {{min?: number}} [opts] the least value seen (absent is `CEILING_MIN`) @returns {CeilingConstant[]} */
 export function ceilingConstantsIn(text, { min = CEILING_MIN } = {}) {
+  /** @type {CeilingConstant[]} */
   const out = [];
   String(text).split("\n").forEach((line, i) => {
     const m = /^(?:export\s+)?const\s+([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*;?\s*(?:\/\/.*|\/\*.*)?$/.exec(line);
-    if (!m || !NAME.test(m[1])) return;
-    const rhs = m[2].replace(/;\s*$/, "");
+    /* both groups take part in every match */
+    const name = m?.[1], set = m?.[2];
+    if (name === undefined || set === undefined || !NAME.test(name)) return;
+    const rhs = set.replace(/;\s*$/, "");
     const value = arithmetic(rhs);
-    if (value !== null && value >= min) out.push({ name: m[1], line: i + 1, rhs, value });
+    if (value !== null && value >= min) out.push({ name, line: i + 1, rhs, value });
   });
   return out;
 }
 
 /* Every module's own source: `build/modules.json`'s `paths` (a directory, or a file), the tracked files under them that are code (`.mjs`, `.js`, `.cjs`), not a test, not a built
    bundle. `git ls-files` names them; a tree with no git is walked. */
+/** @returns {string[]} */
 function trackedFiles() {
   try { return execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, maxBuffer: 1 << 28 }).toString().split("\0").filter(Boolean); } catch {
+    /** @type {string[]} */
     const out = [];
+    /** @param {string} dir */
     const walk = (dir) => { for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
       if (e.name === "node_modules" || e.name === ".git") continue;
       const p = dir ? `${dir}/${e.name}` : e.name;
@@ -95,6 +108,7 @@ export function moduleSources() {
 }
 export function ceilingConstantsOfModules() {
   const { modules, sources } = moduleSources();
+  /** @type {({module: string, file: string} & CeilingConstant)[]} */
   const found = [];
   for (const { module, file } of sources) {
     const path = join(ROOT, file);
@@ -178,6 +192,7 @@ export const ACCEPTED = Object.freeze({
   "bio-plane/src/setup.mjs::GROUP_LOGO_MAX_BYTES": "the bytes of the group's logo (200 KB), an upload of the setup screen and no reading",
   "bio-plane/src/run-rules/rules.mjs::AI_RUN_STATE_MAX_BYTES": "the bytes of an AI run's state row, a stored-value bound",
 });
+/** @param {{file: string, name: string}} c */
 const acceptedKey = (c) => `${c.file}::${c.name}`;
 
 /* ============================================================================================================================================================
@@ -187,9 +202,12 @@ const acceptedKey = (c) => `${c.file}::${c.name}`;
 export function sections(kit, counting) {
   void counting;
   const R = kit.R;
+  /** @param {string} words @param {number} n */
   const pdfExact = (words, n) => { const a = kit.pdfOf(words, n); return kit.pdfOf(words, n + (n - a.length)); };
+  /** @param {unknown} auth @param {Uint8Array} bytes @param {{type?: string, name?: string, statement?: string}} [opts] */
   const upload = (auth, bytes, { type = "application/pdf", name = "n", statement: s = "a file the clerk handed me" } = {}) =>
     kit.plane(`/api/?${new URLSearchParams({ op: "captureupload", statement: s, name, type })}`, { method: "POST", headers: auth, body: bytes });
+  /** @param {string} sha */
   const adminOwed = async (sha) => { const q = await kit.get(await kit.founder(), { op: "owedwork", sha }); return (R(q).owed ?? []); };
 
   /* ---------------------------------------------------------------------------------------------------------------------------------------------------- 14a */
@@ -271,9 +289,8 @@ export function sections(kit, counting) {
     const { store } = await import("../store-assembly/fixture.mjs");
     const { pendingOf } = await import("../../../src/store-assembly/pending.mjs");
     const PART = 8 * MiB;
-    const b = bucket();
-    b.createMultipartUpload = async (key) => { const ps = []; return { uploadPart: async (n, bytes) => { ps[n - 1] = new Uint8Array(bytes); return { partNumber: n }; },
-      complete: async () => { b.held.set(key, new Uint8Array(Buffer.concat(ps))); }, abort: async () => {} }; };
+    const b = Object.assign(bucket(), { createMultipartUpload: async (/** @type {string} */ key) => { /** @type {Uint8Array[]} */ const ps = []; return { uploadPart: async (/** @type {number} */ n, /** @type {ArrayBuffer | Uint8Array} */ bytes) => { ps[n - 1] = new Uint8Array(bytes); return { partNumber: n }; },
+      complete: async () => { b.held.set(key, new Uint8Array(Buffer.concat(ps))); }, abort: async () => {} }; } });
     const w = fresh({ evidence: b, env: { INSTANCE_NAME: "inst", VERSION: "9.9.9" } });
     w.c.evidenceKey = (d) => `bio/captures/${d}`;
     /* the job registrar is store-assembly's: the assembled store's real one, on the store's own storage */
@@ -281,10 +298,20 @@ export function sections(kit, counting) {
     const j = pendingOf(x.ctx);
     w.c.registerJob = (e) => j.registerJob(e); w.c.armJobs = () => j.armJobs();
     const real = w.core.transact.bind(w.core);
-    w.core.transact = (fn) => { try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && out.ok === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); } catch (e) { if (e && e.refused) return e.refused; throw e; } };
+    w.core.transact = (fn) => { try { return real(() => x.ctx.storage.transactionSync(() => { const out = fn(); if (out && typeof out === "object" && "ok" in out && out.ok === false) throw Object.assign(new Error("refused"), { refused: out }); return out; })); } catch (e) { if (e && e.refused) return e.refused; throw e; } };
     /* the ledger the door builds is the one capture is handed: seen through a spy on the method the owner-ops map calls */
     let seen = null, declared = null;
-    const of = { capture: () => ({ uploadCapture: (a) => { seen = a.ledger; declared = a.declared; return w.c.uploadCapture(a); } }) };
+    /* every getter but capture's is unasked: the map asks only the served op's owner */
+    /** @param {string} name @returns {never} */
+    const unasked = (name) => { throw new TypeError(`of.${name} is not a function`); };
+    /** @type {OwnerGetters} */
+    const of = { aiUse: () => unasked("aiUse"), aiRuns: () => unasked("aiRuns"), caseAccount: () => unasked("caseAccount"),
+      review: () => unasked("review"), legEarning: () => unasked("legEarning"), capture: () => w.c,
+      steps: () => unasked("steps"), investigation: () => unasked("investigation"),
+      questionExplorer: () => unasked("questionExplorer"), actionClocks: () => unasked("actionClocks"),
+      filings: () => unasked("filings"), actionPlans: () => unasked("actionPlans") };
+    const upload = w.c.uploadCapture.bind(w.c);
+    w.c.uploadCapture = (a = {}) => { seen = a.ledger; declared = a.declared; return upload(a); };
     const size = 24 * MiB;
     const text = new Uint8Array(size).map((_, i) => (i % 61 === 60 ? 10 : 97 + (i % 26)));
     let at = 0;
@@ -300,10 +327,12 @@ export function sections(kit, counting) {
     assert.ok(seen.peak() <= capFor(0) * MiB, "and under the isolate's memory less its idle figure (the one cap convention)");
     assert.equal(seen.held(), 0, "released once answered");
     /* control: a ledger the door was not handed (a direct call) counts nothing, and the ledger of another request is another ledger */
+    /** @type {unknown[]} */
     const again = [];
-    const of2 = { capture: () => ({ uploadCapture: (a) => { again.push(a.ledger); return { ok: true }; } }) };
-    controlPlaneOwnerOps(of2, u, new ReadableStream()).captureupload();
-    controlPlaneOwnerOps(of2, u, new ReadableStream()).captureupload();
+    /* the control's capture uploads nothing: it notes the ledger it is handed and answers as the upload above did */
+    w.c.uploadCapture = async (a = {}) => { again.push(a.ledger); return out; };
+    await controlPlaneOwnerOps(of, u, new ReadableStream()).captureupload();
+    await controlPlaneOwnerOps(of, u, new ReadableStream()).captureupload();
     assert.notEqual(again[0], again[1], "one ledger a request");
   });
 
@@ -311,6 +340,7 @@ export function sections(kit, counting) {
   test("R9 seam §14g (G124g; R72, R111, capture R113): the archive limit as uploaded: a file declared one byte over `archive.uploaded_bytes` is refused by name with its size, the limit and the key, nothing written; the bound itself is accepted", { timeout: 900000 }, async () => {
     const { auth } = await kit.ownerOf("r9lim-g1");
     const bound = boundOf("archive", "uploaded_bytes");
+    /** @param {number} bytes @param {string} sha */
     const begin = (bytes, sha) => kit.post(auth, "captureuploadbegin", { sha256: sha, bytes, statement: "an archive the clerk handed me", name: "a.zip", type: "application/zip" });
     const over = await begin(bound + 1, "c".repeat(64));
     const o = R(over.body);
@@ -326,6 +356,7 @@ export function sections(kit, counting) {
   });
 
   /* the archive with one member per `unpacked` byte declared: a lazy writer's directory states what the members unpack to, the real bytes are a few */
+  /** @param {number} total */
   async function archiveDeclaring(total) {
     const half = Math.floor(total / 2);
     const entries = [
@@ -334,6 +365,7 @@ export function sections(kit, counting) {
     ];
     return collect(zipChunks64(entries));
   }
+  /** @param {unknown} auth @param {number} total */
   const unpackOf = async (auth, total) => {
     const zip = await archiveDeclaring(total);
     const up = R(await (await upload(auth, zip, { type: "application/zip", name: `a${total}.zip` })).json());
@@ -362,6 +394,7 @@ export function sections(kit, counting) {
 
   /* THE PRESS KIT: the counting door (`wrap-entry`) with R2 gets told apart, the OCR member bound as a service that counts its calls, and the AI part admitted on the test-instance
      exception. // MOVE: the ranged/whole split of `CAPTURES.get` belongs in `wrap-entry.worker.txt` (test-support's); here the worker's text is patched where it names an R2 call. */
+  /** What the OCR member was asked: whether it is down, the pages of each call, and every page asked. @type {{down: boolean, calls: number[], pages: unknown[]}} */
   const ocr = { down: true, calls: [], pages: [] };
   const OCR_WORKER = async (req) => {
     const b = await req.json();
@@ -377,6 +410,7 @@ export function sections(kit, counting) {
   const press = makeKit({ tag: TAGP, counting: true, serviceBindings: { OCR_WORKER }, bindings: { CIVICSMITH_TEST_INSTANCE: `${TAGP}-town` } });
   const ready = (async () => {
     const entry = wrapScript();
+    /** @param {string} text @param {string} from @param {string} to @param {string} what */
     const must = (text, from, to, what) => { if (!text.includes(from)) throw new Error(`wrap-entry.worker.txt no longer has ${what} as the press kit expects; update r9-seam-limits.mjs`); return text.split(from).join(to); };
     let script = entry.script;
     /* a ranged get is told from a whole one */
@@ -404,8 +438,11 @@ const countedService = (svc, sinkOf, kind) => { if (!svc || typeof svc.fetch !==
   /* the calls to the OCR member made INSIDE the request (the alarm's own ticks are no request's) */
   const ocrIn = (calls) => (calls.r2["OCR_WORKER.fetch"]?.n ?? 0) + (calls.object["OCR_WORKER.fetch"]?.n ?? 0);
   const writesOf = (calls) => Object.keys({ ...calls.r2, ...calls.object }).filter((k) => /\.(?:put|delete)$/.test(k));
+  /** @param {string} sha */
   const owedOf = async (sha) => { const q = await press.get(await press.founder(), { op: "owedwork", sha }); return R(q).owed ?? []; };
+  /** @param {unknown} auth @param {string} sha */
   const readingOf = async (auth, sha) => R(await press.get(auth, { op: "reading", sha256: sha }));
+  /** @param {unknown} auth @param {Uint8Array} bytes @param {{type: string, name: string}} opts */
   const uploadTo = async (auth, bytes, { type, name }) => {
     const res = await press.plane(`/api/?${new URLSearchParams({ op: "captureupload", statement: "a file the clerk handed me", name, type })}`, { method: "POST", headers: auth, body: bytes });
     return { res, status: res.status, body: R(await res.json()), calls: readCalls(res) };
@@ -415,7 +452,9 @@ const countedService = (svc, sinkOf, kind) => { if (!svc || typeof svc.fetch !==
     assert.equal(made.refused, undefined, "filed: " + JSON.stringify(made).slice(0, 300));
     return made.bundleId;
   };
+  /** @param {string} n */
   const MARK = (n) => `zzmark${n}`;
+  /** @param {number} rows @param {string} tag */
   const csvOf = (rows, tag) => {
     const lines = ["id,payee,amount,note"];
     for (let i = 1; i <= rows; i++) {
@@ -424,6 +463,7 @@ const countedService = (svc, sinkOf, kind) => { if (!svc || typeof svc.fetch !==
     }
     return te(lines.join("\n") + "\n");
   };
+  /** @param {unknown} auth @param {string} q */
   const hitsFor = async (auth, q) => (R(await press.get(auth, { op: "search", q: `passage:${q}`, limit: "5" })).hits ?? []);
 
   /* one PDF over 2 MiB filed with its reading made by the ticks, and one scan over 2 MiB whose OCR member is down (its pages stay owed), each made once */
@@ -597,6 +637,7 @@ const countedService = (svc, sinkOf, kind) => { if (!svc || typeof svc.fetch !==
     const { found, scanned, modules, declared } = ceilingConstantsOfModules();
     assert.ok(scanned > 500, `the walk read the modules' source (${scanned} files of ${modules.size} of ${declared} modules)`);
     const loose = found.filter((c) => !Object.hasOwn(ACCEPTED, acceptedKey(c)));
+    /** @param {{module: string, file: string} & CeilingConstant} c */
     const line = (c) => `${c.module} ${c.file}:${c.line} ${c.name} = ${c.rhs} (${c.value})`;
     assert.deepEqual(loose.map(line), [], `${loose.length} ceiling constant(s) written as numbers that resolve to no READ_BOUNDS row, by module, file:line and name:\n  ${loose.map(line).join("\n  ")}`);
   });
@@ -612,6 +653,7 @@ const countedService = (svc, sinkOf, kind) => { if (!svc || typeof svc.fetch !==
   test("R9 seam §14 (G124): every module's own `boundOf`/`statement` call that names a table row by two string literals names a row that exists (a quote of a row the table does not hold throws at load)", () => {
     const { sources } = moduleSources();
     const call = /\b(?:boundOf|statement|boundStatement)\(\s*["']([a-z_]+)["']\s*,\s*["']([a-z_]+)["']/g;
+    /** @type {string[]} */
     const missing = [];
     let quoted = 0;
     for (const { module, file } of sources) {
@@ -621,7 +663,10 @@ const countedService = (svc, sinkOf, kind) => { if (!svc || typeof svc.fetch !==
         if (/^\s*(?:\/\/|\/\*|\*)/.test(l)) return;
         for (const m of l.matchAll(call)) {
           quoted++;
-          if (!(Object.hasOwn(READ_BOUNDS, m[1]) && Object.hasOwn(READ_BOUNDS[m[1]], m[2]))) missing.push(`${module} ${file}:${i + 1} ${m[1]}.${m[2]}`);
+          /* both groups take part in every match */
+          const kind = m[1] ?? "", name = m[2] ?? "";
+          const rows = Object.hasOwn(READ_BOUNDS, kind) ? READ_BOUNDS[kind] : undefined;
+          if (!(rows !== undefined && Object.hasOwn(rows, name))) missing.push(`${module} ${file}:${i + 1} ${kind}.${name}`);
         }
       });
     }

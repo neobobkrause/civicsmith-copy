@@ -25,11 +25,23 @@ const CARRIES = /summary|citation|source|address|candidate|target|description|cl
 /* How many of the results a transcript holds back it reads again, newest first */
 export const READ_HELD = 3;
 
+/**
+ * What a conversation has read: the addresses it can cite, the passages long enough to quote, the record ids it saw, and
+ * every object it read.
+ * @typedef {Object} Read
+ * @property {Set<string>} addresses
+ * @property {string[]} passages
+ * @property {Set<string>} ids
+ * @property {object[]} objects
+ */
+
+/** @param {unknown} content @returns {string} */
 const text = (content) => {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) return content.map((b) => (b && typeof b === "object" ? (b.text ?? JSON.stringify(b)) : String(b ?? ""))).join("\n");
   return JSON.stringify(content ?? null);
 };
+/** @param {string} s @returns {unknown} */
 const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
 /* The answer tool a conversation names, or the one it offers. */
@@ -46,8 +58,11 @@ export function answerTool({ system = "", prompt = "", tools = [] }) {
 
 /* What the conversation has read: every value under keys that name an address, every string long enough to be a
    passage, and the record ids it saw. */
+/** @param {readonly unknown[]} values @returns {Read} */
 export function gather(values) {
+  /** @type {Read} */
   const seen = { addresses: new Set(), passages: [], ids: new Set(), objects: [] };
+  /** @param {unknown} v @param {string} key @param {number} depth @returns {void} */
   const visit = (v, key, depth) => {
     if (depth > 40 || v === null || v === undefined) return;
     if (typeof v === "string") {
@@ -65,6 +80,11 @@ export function gather(values) {
 
 /* A value for `schema` from what was read: the first enum value that does not say nothing was found, the read
    addresses as citations, a read passage as words, and each required property of an object. */
+/**
+ * @param schema a tool's `input_schema`, as the conversation hands it
+ * @param {Read} read
+ * @param {string} [name] the field's name
+ */
 export function fill(schema, read, name = "") {
   const s = schema && typeof schema === "object" ? schema : {};
   if (Array.isArray(s.enum) && s.enum.length) {
@@ -78,6 +98,7 @@ export function fill(schema, read, name = "") {
   if (Array.isArray(s.type) && s.type.includes("null")) return null;
   const type = Array.isArray(s.type) ? s.type.find((t) => t !== "null") : s.type;
   if (type === "object" || (!type && s.properties)) {
+    /** @type {Record<string, unknown>} */
     const out = {};
     const props = s.properties || {};
     for (const k of Object.keys(props)) {
@@ -101,8 +122,8 @@ export function fill(schema, read, name = "") {
   if (type === "integer" || type === "number") return s.minimum ?? 1;
   if (type === "string" || !type) {
     if (/address|url/i.test(name) && read.addresses.size) return [...read.addresses][0];
-    if (/quote|passage|exact/i.test(name) && read.passages.length) return read.passages[0].slice(0, 200);
-    const words = read.passages.length ? `The document read says: ${read.passages[0].slice(0, 160)}`
+    if (/quote|passage|exact/i.test(name) && read.passages.length) return (read.passages[0] ?? "").slice(0, 200);
+    const words = read.passages.length ? `The document read says: ${(read.passages[0] ?? "").slice(0, 160)}`
       : "What the record holds was read; nothing in it settles this yet.";
     return s.maxLength ? words.slice(0, s.maxLength) : words;
   }
@@ -113,6 +134,7 @@ export function fill(schema, read, name = "") {
 export function* conversation({ system = "", prompt = "", tools = [], max_turns = 1 }) {
   const names = tools.map((t) => t.name);
   const final = answerTool({ system, prompt, tools });
+  /** @type {unknown[]} */
   const results = [];
   let turns = 0;
   const room = () => turns < max_turns - 2;
@@ -124,7 +146,7 @@ export function* conversation({ system = "", prompt = "", tools = [], max_turns 
     for (const m of held) {
       if (!room()) break;
       turns += 1;
-      const r = yield { name: "read_result", input: { id: JSON.parse(m[1]) } };
+      const r = yield { name: "read_result", input: { id: JSON.parse(m[1] ?? "") } };
       results.push(parse(text(r && r.content)) ?? text(r && r.content));
     }
   if (names.includes("read_facts") && room()) {
@@ -157,10 +179,16 @@ export const isAnswersContract = (schema) => !!(schema && schema.properties && s
 
 /* An answer in the answers contract that claims nothing it did not read: the question as read, no clarifying question,
    no sentence, and what it could not establish said as not established. Every field the tool names, in its form. */
+/**
+ * @param schema the `answer` tool's `input_schema`, as the conversation hands it
+ * @param prompt the conversation's prompt
+ * @param {Read} read
+ */
 export function plainAnswer(schema, prompt, read) {
   const asked = /USER:\n([^\n]+)/.exec(String(prompt));
+  /** @type {Record<string, unknown>} */
   const values = {
-    question_as_read: asked ? asked[1].trim().slice(0, 300) : "the question asked",
+    question_as_read: asked ? (asked[1] ?? "").trim().slice(0, 300) : "the question asked",
     clarifying: null, summary: null, sentences: [], holdings: [], rules: [], looks: [], bound: null, truncated: false,
     out_of_view: false, lens: null, query: null, next_acts: [], label: schema.properties.label.enum[0],
     not_established: [read.passages.length ? "What the record holds was read; this answer states nothing it did not read."
@@ -174,6 +202,7 @@ export function plainAnswer(schema, prompt, read) {
 export function levelReport(system, schema) {
   const level = (/"level":"([a-z]+)"/.exec(String(system)) || [])[1] || "";
   const states = ((schema.properties || {}).state || {}).enum || [];
+  /** @param {RegExp} re @param {string} fallback */
   const pick = (re, fallback) => states.find((x) => re.test(String(x))) ?? fallback;
   if (level === "document")
     return { state: pick(/^present$/i, "PRESENT"), summary: `The city's housing notice ${NOTICE_ID} is held and bears on this question.`,
@@ -182,8 +211,11 @@ export function levelReport(system, schema) {
 }
 
 /* The held document the run's collect step found for an address it re-read (its holdings), by its bundle id. */
+/** @param facts the facts a run's collect step read @returns {string | null} */
 export function heldDocument(facts) {
+  /** @type {string[]} */
   const ids = [];
+  /** @param {unknown} v @returns {void} */
   const visit = (v) => { if (typeof v === "string" && /^INFO-\d{4}-/.test(v)) ids.push(v); else if (v && typeof v === "object") Object.values(v).forEach(visit); };
   visit(facts.holdings);
   return ids[0] || null;

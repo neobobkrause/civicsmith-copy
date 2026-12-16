@@ -64,6 +64,7 @@ test("R23: no member identity, file name, address or record text reaches file-sc
   await w.fs.refreshReputationLists({});
   const calls = w.scanner.calls.filter((c) => c.path !== "/provider/test");
   assert.ok(calls.length >= 10);
+  /** @type {{[path: string]: string[] | null}} */
   const ALLOWED = { "/scan": ["store", "targets"], "/render": ["store", "target", "route"], "/provider/scan": ["store", "target", "tool"],
                     "/provider/sandbox": ["store", "target", "tool"], "/provider/sandbox/result": ["tool", "vendor_ref", "submitted_at"],
                     "/provider/cdr": ["store", "target", "tool"], "/provider/forward": ["tool", "record"], "/provider/refresh": ["tool"], "/version": null };
@@ -92,7 +93,7 @@ test("R24: every refusal and every R6 reason is named in this module's own table
     assert.ok(typeof r.translation === "string" && r.translation.length > 30, code);
     assert.doesNotMatch(r.translation, /this instance|this copy|the plane\b|the instance/i, `${code}: DEC-149's voice`);
     const [where, region] = r.where.split(" > ");
-    const [file, fn] = where.split(" ");
+    const [file, fn] = (where ?? "").split(" ");
     assert.equal(file, "src/file-safety/index.mjs", code);
     assert.ok(src.includes(`DEC-49 REGION ${region}`) && src.includes(`END DEC-49 REGION ${region}`), `${code}: ${region}`);
     assert.ok(new RegExp(`\\s(async )?${fn.replace("#", "#")}\\(`).test(src), `${code}: ${fn}`);
@@ -112,6 +113,7 @@ test("R24: every refusal and every R6 reason is named in this module's own table
   for (const w of Object.values(PROVIDER_REASON_WORDS)) assert.ok(w.length > 10);
   /* T50 (plan rule 6): the member words are those of their keys, and the keys are the module's `reads` in words-reads.json */
   /* a row whose word the design stream has not written is a named stand-in (fix round 3, C84): its own sentence until the row lands */
+  /** @type {string[]} */
   const STAND_INS = [];
   for (const [code, x] of rows) {
     if (hasWord(rowKey(code))) assert.equal(x.translation, word(rowKey(code)), code);
@@ -138,6 +140,7 @@ test("R25: its tables are declared to record-core's purge: a bundle's purge remo
   await w.fs.scanBatch({}); await w.fs.renderBatch({});
   for (const s of [a, b]) { w.fs.requestDeeperCheck({ captureSha: s, viewer: "member:m1" }); await w.fs.requestSafeCopy({ captureSha: s, viewer: "member:m1" }); }
   await w.fs.deeperBatch({});
+  /** @param {string} t @param {string} s */
   const count = (t, s) => w.row(`SELECT COUNT(*) AS n FROM ${t} WHERE capture_sha = ?`, s).n;
   for (const t of ["fs_files", "fs_notes", "fs_holds", "fs_deeper", "fs_copies"]) assert.ok(count(t, a) > 0 && count(t, b) > 0, t);
   const kept = JSON.stringify([w.rows("SELECT * FROM fs_tools"), w.rows("SELECT * FROM fs_tool_events"), w.rows("SELECT * FROM fs_counts"), w.rows("SELECT * FROM fs_wakes")]);
@@ -177,8 +180,8 @@ test("R38: `findingKind(name)` answers {file_kind, threat_kind, variant, words}:
     assert.ok(row, kind);
     assert.ok(row.words.endsWith(word("file-safety.scanners_report_file")), kind);
   }
-  const words = (n) => findingKind(n).words;
-  const of = (kind) => FINDING_KINDS.find((k) => k.kind === kind).words;
+  const words = (/** @type {string} */ n) => findingKind(n).words;
+  const of = (/** @type {string} */ kind) => FINDING_KINDS.find((k) => k.kind === kind).words;
   assert.equal(words("Doc.Dropper.Agent-1"), of("dropper"));
   assert.equal(words("Win.Trojan.Agent-12345"), of("trojan"));
   assert.equal(words("Doc.Macro.Obfuscated-1"), of("macro"));
@@ -200,7 +203,9 @@ test("R38: `findingKind(name)` answers {file_kind, threat_kind, variant, words}:
     const r = findingKind(bad);
     assert.deepEqual(Object.keys(r).sort(), ["file_kind", "threat_kind", "variant", "words"]);
   }
-  for (const k of ["file_kind", "threat_kind", "variant"]) assert.equal(findingKind(null)[k], null);
+  /** @type {("file_kind" | "threat_kind" | "variant")[]} */
+  const PARTS = ["file_kind", "threat_kind", "variant"];
+  for (const k of PARTS) assert.equal(findingKind(null)[k], null);
   assert.deepEqual(findingKind("Xls.Downloader.Agent-917"), findingKind("Xls.Downloader.Agent-917"), "pure");
   assert.ok(Object.isFrozen(FINDING_KINDS) && FINDING_KINDS.every(Object.isFrozen));
   assert.ok(enc && FS.fileSafetyOps);

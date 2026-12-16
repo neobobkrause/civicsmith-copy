@@ -23,6 +23,7 @@ const SUITE = join(DIR, "t42.test.mjs");
 const INDEX = join(MEMBER, "src/index.mjs");
 const TRANSCRIBE = join(MEMBER, "src/transcribe.mjs");
 const OPS = join(MEMBER, "src/ops.mjs");
+/** @param {string} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
 const ARMS = [
@@ -71,10 +72,13 @@ const pick = process.argv[2] ? [Number(process.argv[2])] : ARMS.map((_, i) => i 
 let bad = 0;
 for (const n of pick) {
   const arm = ARMS[n - 1];
+  if (arm === undefined) throw new TypeError("Cannot read properties of undefined (reading 'file')");
   const before = readFileSync(arm.file, "utf8");
   const hash = sha(before);
   if (before.split(arm.from).length !== 2) { console.log(`  ARM ${n} NOT ARMED: its anchor is not in the source once`); bad++; continue; }
-  let out = "", status = null;
+  let out = "";
+  /** @type {number | null} */
+  let status = null;
   try {
     writeFileSync(arm.file, before.replace(arm.from, arm.to));
     const r = spawnSync("node", [SUITE], { cwd: MEMBER, encoding: "utf8" });

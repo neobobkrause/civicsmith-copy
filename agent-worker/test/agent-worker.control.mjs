@@ -57,24 +57,37 @@ const COVERAGE = join(PLANE, "scripts", "coverage.mjs");
 const WORK = mkdtempSync(join(tmpdir(), "fl2-control-"));
 process.on("exit", () => { try { rmSync(WORK, { recursive: true, force: true }); } catch { /* */ } });
 
+/** @param {Buffer} b */
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const only = process.argv.slice(2).filter((a) => !a.startsWith("-"));
 
 let armsRun = 0, armsAsDeclared = 0;
+/** @type {string[]} */
 const findings = [];
 
 /* ------------------------------------------------------------- the two runners */
 
 /* The member's own suite. Returns { pass, fail, failed: [labels] }. */
+/**
+ * One run of a suite: whether it reached its own tally line, the tally (fail -1 where it died), its FAIL lines, its output.
+ * @typedef {Object} SuiteRun
+ * @property {boolean} ran
+ * @property {number} pass
+ * @property {number} fail
+ * @property {string[]} failed
+ * @property {string} out
+ */
+/** The three suites D arms measure. @typedef {{ aw: SuiteRun, fo: SuiteRun, hs: SuiteRun }} ThreeSuites */
+/** @returns {SuiteRun} */
 function runSuite() {
   const r = spawnSync(process.execPath, [join(HERE, "agent-worker.test.mjs")],
     { cwd: MEMBER, encoding: "utf8", env: { ...process.env } });
   const out = (r.stdout || "") + (r.stderr || "");
   const m = out.match(/agent-worker:\s*(\d+) passed,\s*(\d+) failed/);
-  const failed = [...out.matchAll(/^\s*FAIL\s+(.+)$/gm)].map((x) => x[1].trim());
+  const failed = [...out.matchAll(/^\s*FAIL\s+(.+)$/gm)].map((x) => (x[1] ?? "").trim());
   /* A suite that DIED mid-run reports no tail line at all, and reading that as
      "0 failures" is how a control once read a whole file as "stayed GREEN". */
-  return m ? { ran: true, pass: +m[1], fail: +m[2], failed, out }
+  return m ? { ran: true, pass: Number(m[1]), fail: Number(m[2]), failed, out }
            : { ran: false, pass: 0, fail: -1, failed, out };
 }
 
@@ -83,6 +96,10 @@ function runSuite() {
    broke something `fanout.test.mjs` or `harness.test.mjs` holds would have been
    scored against a suite that never asserts it. Same tail-line discipline: a
    suite that DIED reports `-1`, never `0`. */
+/**
+ * @param {string} name
+ * @returns {SuiteRun}
+ */
 function runNamedSuite(name) {
   /* T51 (R119): the fan-out through the op moved to `agent-steps`; its suite is the one these arms measure. */
   const file = name === "fanout" ? join(HERE, "..", "..", "agent-steps", "test", "fanout.test.mjs") : join(HERE, `${name}.test.mjs`);
@@ -90,8 +107,8 @@ function runNamedSuite(name) {
     { cwd: MEMBER, encoding: "utf8", env: { ...process.env } });
   const out = (r.stdout || "") + (r.stderr || "");
   const m = out.match(new RegExp(`^${name}:\\s*(\\d+) passed,\\s*(\\d+) failed`, "m"));
-  const failed = [...out.matchAll(/^\s*FAIL\s+(.+)$/gm)].map((x) => x[1].trim());
-  return m ? { ran: true, pass: +m[1], fail: +m[2], failed, out }
+  const failed = [...out.matchAll(/^\s*FAIL\s+(.+)$/gm)].map((x) => (x[1] ?? "").trim());
+  return m ? { ran: true, pass: Number(m[1]), fail: Number(m[2]), failed, out }
            : { ran: false, pass: 0, fail: -1, failed, out };
 }
 
@@ -104,6 +121,18 @@ function runCoverageStrict() {
 
 /* --------------------------------------------------------- arm / restore ---- */
 
+/**
+ * A file's pristine bytes, the path of their copy, and their sha256.
+ * @typedef {Object} Original
+ * @property {string} file
+ * @property {Buffer} bytes
+ * @property {string} copy
+ * @property {string} sha
+ */
+/**
+ * @param {string} file
+ * @returns {Original}
+ */
 function takeOriginal(file) {
   const bytes = readFileSync(file);
   const copy = join(WORK, `${file.replace(/[^\w]/g, "_")}.orig`);
@@ -111,6 +140,10 @@ function takeOriginal(file) {
   return { file, bytes, copy, sha: sha(bytes) };
 }
 
+/**
+ * @param {Original} orig
+ * @returns {string}
+ */
 function restore(orig) {
   writeFileSync(orig.file, orig.bytes);
   const now = readFileSync(orig.file);
@@ -127,6 +160,12 @@ function restore(orig) {
   return `restore verified (sha256 + cmp)`;
 }
 
+/**
+ * @param {string} file
+ * @param {string} find
+ * @param {string} replace
+ * @returns {{ armed: boolean, hits: number }}
+ */
 function patch(file, find, replace) {
   const src = readFileSync(file, "utf8");
   const n = src.split(find).length - 1;
@@ -137,6 +176,26 @@ function patch(file, find, replace) {
 
 /* An arm: declare what MUST fail and what MUST NOT, arm it alone, measure, and
    restore before anything else runs. */
+/**
+ * What an arm saw, and whether that is what it declared.
+ * @typedef {{ observed: string, asDeclared: boolean }} Verdict
+ */
+/** One written-out replacement in one file. @typedef {{ file: string, find: string, replace: string }} Edit */
+/**
+ * An arm: what it breaks, what must and must not fail, and how it is measured.
+ * @typedef {Object} ArmBase
+ * @property {string} id
+ * @property {string} subject
+ * @property {string} what
+ * @property {string} mustFail
+ * @property {string} mustNot
+ * @property {boolean} [swapManifest]
+ * @property {() => Verdict} run
+ */
+/** An arm that patches no source. @typedef {ArmBase & { file?: undefined, find?: undefined, replace?: undefined, patches?: undefined }} UnpatchedSpec */
+/** An arm that patches one file. @typedef {ArmBase & Edit & { patches?: undefined }} OneFileSpec */
+/** An arm that patches several files. @typedef {ArmBase & { file?: undefined, find?: undefined, replace?: undefined, patches: Edit[] }} ManyFileSpec */
+/** @param {UnpatchedSpec | OneFileSpec | ManyFileSpec} spec */
 function arm({ id, subject, what, mustFail, mustNot, file, find, replace, patches, swapManifest, run }) {
   if (only.length && !only.includes(id)) return;
   /* V1–V4 are the controls of `scripts/coverage.mjs` itself (VF-3), which legacy-index retires (K636 BOB-4): once it is
@@ -158,8 +217,12 @@ function arm({ id, subject, what, mustFail, mustNot, file, find, replace, patche
      and every one is restored and VERIFIED, and a patch that matches other than
      exactly once still aborts the whole arm as never-armed. */
   const edits = patches ?? (file ? [{ file, find, replace }] : []);
-  let origs = [], moved = null;
+  /** @type {Original[]} */
+  let origs = [];
+  /** @type {string | null} */
+  let moved = null;
   {
+    /** @type {{ file: string, hits: number } | null} */
     let failedAt = null;
     for (const e of edits) {
       const o = takeOriginal(e.file);
@@ -180,6 +243,7 @@ function arm({ id, subject, what, mustFail, mustNot, file, find, replace, patche
     renameSync(MANIFEST, moved);
   }
 
+  /** @type {Verdict} */
   let result;
   try { result = run(); }
   finally {
@@ -368,6 +432,7 @@ arm({
   replace: `  if (!/^[a-z0-9_-]+$/i.test(store))`,
   run: () => {
     const r = runSuite();
+    /** @param {RegExp} re */
     const f = (re) => r.failed.some((l) => re.test(l));
     const byName = f(/^store=biosmoke -> 400 NAMESPACE_UNKNOWN/);
     const variants = f(/biosmoke-fleet\) -> 400/) && f(/\(Scratch\) -> 400/) && f(/\(BIO\) -> 400/);
@@ -393,6 +458,7 @@ arm({
   replace: `export const NAMESPACES = Object.freeze(["bio", "scratch", "biosmoke"]);`,
   run: () => {
     const r = runSuite();
+    /** @param {RegExp} re */
     const f = (re) => r.failed.some((l) => re.test(l));
     const pin = f(/exported namespace set is exactly/) && f(/^store=biosmoke -> 400 NAMESPACE_UNKNOWN/)
       && f(/refusal lists exactly the exported set/);
@@ -415,13 +481,22 @@ arm({
    plane's figures must be the clean run's, and a gate "fired" only when its line is not the clean run's line. */
 const wantsCoverage = existsSync(COVERAGE) && (!only.length || only.some((a) => /^V[1-4]$/.test(a)));
 const COVERAGE_CLEAN = wantsCoverage ? runCoverageStrict() : null;
+/** @param {string} out */
 const planeFigures = (out) => (out.match(/^(OPS|CHECKS) {2}.*$/gm) || []).join("\n");
+/** @param {string} out */
 const fleetGates = (out) => out.match(/^FLEET(?: FLOOR| SURFACE| RULE 2)?: .*$/gm) || [];
+/* Every V arm runs only where the clean run was taken (the same condition); read before it, it throws as a read of null. */
+const coverageClean = () => {
+  if (COVERAGE_CLEAN === null) throw new TypeError("Cannot read properties of null (reading 'out')");
+  return COVERAGE_CLEAN;
+};
+/** @param {string} out */
 const newGates = (out) => {
-  const clean = new Set(fleetGates(COVERAGE_CLEAN.out));
+  const clean = new Set(fleetGates(coverageClean().out));
   return fleetGates(out).filter((g) => !clean.has(g));
 };
-const planeFiguresHeld = (out) => planeFigures(COVERAGE_CLEAN.out) !== "" && planeFigures(out) === planeFigures(COVERAGE_CLEAN.out);
+/** @param {string} out */
+const planeFiguresHeld = (out) => planeFigures(coverageClean().out) !== "" && planeFigures(out) === planeFigures(coverageClean().out);
 
 arm({
   id: "V1", subject: "VF-3'S NAMED CONTROL — HIDE THE FLEET MANIFEST",
@@ -486,9 +561,9 @@ arm({
     const r = runCoverageStrict();
     const floor = newGates(r.out).some((g) => /^FLEET FLOOR: 3 fleet member\(s\) discovered, floor is 4/.test(g));
     const unaccountedQuiet = !/UNACCOUNTED/.test(r.out);
-    const exitAsClean = r.code === COVERAGE_CLEAN.code;
+    const exitAsClean = r.code === coverageClean().code;
     return {
-      observed: `exit ${r.code} (clean ${COVERAGE_CLEAN.code}) · floor report ${floor ? "FIRED and named the members" : "did NOT fire"} · undeclared-Worker gate ${unaccountedQuiet ? "silent (as declared)" : "also fired"}`,
+      observed: `exit ${r.code} (clean ${coverageClean().code}) · floor report ${floor ? "FIRED and named the members" : "did NOT fire"} · undeclared-Worker gate ${unaccountedQuiet ? "silent (as declared)" : "also fired"}`,
       asDeclared: exitAsClean && floor && unaccountedQuiet,
     };
   },
@@ -546,6 +621,11 @@ const runPackage = () => {
   return { status: r.status, failedFiles, ran: !!tally, out };
 };
 const PACKAGE_CLEAN = (!only.length || only.includes("V5")) ? runPackage() : null;
+/* V5 runs only where the clean run was taken (the same condition); read before it, it throws as a read of null. */
+const packageClean = () => {
+  if (PACKAGE_CLEAN === null) throw new TypeError("Cannot read properties of null (reading 'failedFiles')");
+  return PACKAGE_CLEAN;
+};
 
 arm({
   id: "V5", subject: "THE PACKAGE'S OWN RUNNER ACTUALLY RUNS THE MEMBER'S SUITE",
@@ -558,13 +638,13 @@ arm({
   run: () => {
     const r = runPackage();
     const named = r.failedFiles.includes("test/agent-worker.test.mjs");
-    const clean = PACKAGE_CLEAN.failedFiles.filter((f) => f !== "test/agent-worker.test.mjs");
+    const clean = packageClean().failedFiles.filter((f) => f !== "test/agent-worker.test.mjs");
     const othersQuiet = JSON.stringify(r.failedFiles.filter((f) => f !== "test/agent-worker.test.mjs")) === JSON.stringify(clean);
     return {
-      observed: `exit ${r.status} (clean ${PACKAGE_CLEAN.status}, failing then: ${PACKAGE_CLEAN.failedFiles.join(", ") || "none"}) · `
+      observed: `exit ${r.status} (clean ${packageClean().status}, failing then: ${packageClean().failedFiles.join(", ") || "none"}) · `
         + `the member's suite ${named ? "is NAMED as failing" : "was NOT named"} · other suites ${othersQuiet ? "as on the clean run" : "ALSO moved"}`,
-      asDeclared: r.ran && PACKAGE_CLEAN.ran && r.status !== 0 && named && othersQuiet
-        && !PACKAGE_CLEAN.failedFiles.includes("test/agent-worker.test.mjs"),
+      asDeclared: r.ran && packageClean().ran && r.status !== 0 && named && othersQuiet
+        && !packageClean().failedFiles.includes("test/agent-worker.test.mjs"),
     };
   },
 });
@@ -603,6 +683,7 @@ const NESTED_GONE = `  if (asked.status !== 200 || envelope.ok !== true)`;
 const threeSuites = () => ({
   aw: runNamedSuite("agent-worker"), fo: runNamedSuite("fanout"), hs: runNamedSuite("harness"),
 });
+/** @param {ThreeSuites} s */
 const tally = (s) => `agent-worker ${s.aw.pass}/${s.aw.fail} · fanout ${s.fo.pass}/${s.fo.fail} · harness ${s.hs.pass}/${s.hs.fail}`;
 
 arm({
@@ -725,6 +806,7 @@ if (!only.length || only.includes("D5")) {
   console.log(`    MUST PASS      : all three suites, unchanged counts.`);
   const o = takeOriginal(NAMES_SRC);
   const p = patch(NAMES_SRC, ARM_FIND, `export const MEANING_ARM = "LEG";`);
+  /** @type {ThreeSuites | null} */
   let s = null;
   if (!p.armed) {
     console.log(`    >>> THE ARM DID NOT ARM: patch matched ${p.hits} time(s).`);

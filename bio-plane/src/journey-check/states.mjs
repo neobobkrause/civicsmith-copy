@@ -10,7 +10,20 @@ import { FAIL } from "./walker.mjs";
 import { localize } from "../setup-words/index.mjs";
 import { pair, WIDTHS, viewportOf } from "./design.mjs";
 import { settle } from "./walker.mjs";
+/** @import { Walk } from './walker.mjs' */
+/** @import { DesignMock } from './design.mjs' */
 
+/**
+ * A carried state: its screen, its name (none: named by the label the mock gives its option), and the mock's control and
+ * the option of it that draws the state.
+ * @typedef {Object} CarriedState
+ * @property {string} screen
+ * @property {string} [state]
+ * @property {string} control the id of the mock's "In this mockup, show" select
+ * @property {string} option a pattern's source matching the option's label
+ */
+
+/** @type {readonly CarriedState[]} */
 export const CARRIED_STATES = Object.freeze([
   { screen: "document", state: "the held copy", control: "mk-dst", option: "held" },
   { screen: "project", state: "an owner standing down", control: "mk-eproject", option: "standing down" },
@@ -80,22 +93,37 @@ export const CARRIED_STATES = Object.freeze([
 
 /* Each carried state: its design drawing at both widths; paired with the live screen where `reach` puts it in the state.
    `reach` is `{ "<screen>, <state>": async (page, base) => boolean }`. Answers the pairs written (relative to `out`). */
+/**
+ * @param {Walk} walk
+ * @param b the browser, as Playwright hands it
+ * @param {DesignMock} mock
+ * @param {Object} drawn
+ * @param {string} drawn.out where the pairs are written
+ * @param [drawn.page] the live page, as Playwright hands it; none pairs no state
+ * @param {string | null} [drawn.base] the copy's address, handed to `reach`
+ * @param [drawn.reach] puts the live page in a state, by its name
+ * @param {readonly CarriedState[]} [drawn.states]
+ * @returns {Promise<string[]>}
+ */
 export async function walkStates(walk, b, mock, { out, page = null, base = null, reach = {}, states = CARRIED_STATES }) {
   walk.journey = "R21 the carried states";
+  /** @type {string[]} */
   const written = [];
   for (const st of states) {
     /* a state without a name of its own is named by the label the mock gives its option, read at the draw */
     let name = `${st.screen}, ${st.state ?? st.option}`;
+    /** @type {Record<number, Buffer>} the design's drawing of the state, by width */
     const design = {};
     for (const width of WIDTHS) {
       const d = await mock.drawState(st.screen, st.control, st.option, width);
       if (d.why) { walk.fail(FAIL.DESIGN, localize("journey-check.states.name_why_the_design_mock_at", "{name}: {why} (the design mock at {commit})", { name: String(name), why: String(d.why), commit: String(mock.commit) })); break; }
       if (st.state === undefined) name = `${st.screen}, ${d.label}`;
-      design[width] = d.png;
+      if (d.png) design[width] = d.png;
     }
     if (!design[WIDTHS[0]] || !design[WIDTHS[1]]) continue;
     const reached = reach[name];
     let ok = false;
+    /** @type {Record<number, Buffer>} the live screen's PNG bytes in the state, by width */
     const livePng = {};
     if (reached && page) {
       for (const width of WIDTHS) {
@@ -107,7 +135,9 @@ export async function walkStates(walk, b, mock, { out, page = null, base = null,
       }
       await page.setViewportSize(viewportOf(WIDTHS[0]));
     }
-    if (!ok && walk.arm === "local") { walk.fail(FAIL.STATE, localize("journey-check.states.name_not_reached_on_the_local", "{name}: not reached on the local arm, which makes its own data", { name: String(name) })); continue; }
+    /* a state the arm's data does not reach is listed by name, neither a pass nor a failure (ARCH's decision "The local walk's
+       unreached states, and a reading not yet held"); the internal walk walks it by hand */
+    if (!ok && walk.arm === "local") { walk.notes.push(localize("journey-check.states.name_not_reached_on_the_local", "{name}: not reached on the local arm, which makes its own data", { name: String(name) })); continue; }
     if (!ok) { walk.notes.push(localize("journey-check.states.name_not_reached_on_this_instance", "{name}: not reached on this instance", { name: String(name) })); continue; }
     for (const width of WIDTHS)
       written.push(relative(out, await pair(b, livePng[width], design[width], join(out, "pairs", `state-${st.screen}-${(st.state ?? st.option).replace(/[^a-z0-9]+/gi, "-")}-${width}.png`), { title: `${name}, ${width}px` })));

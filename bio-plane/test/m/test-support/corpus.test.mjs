@@ -12,14 +12,23 @@ import { join, relative } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { buildFixture, generate, truthOf, loopbackOrigin, fixtureDir, pdfjsText, pillowPixels, soffice, unzipTest, pyZipfile } from "../../corpus.mjs";
 import { rfc4180 } from "../../sheetgen.mjs";
+/** @import { CorpusRecipe } from "../../corpus.mjs" */
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
-const sha = (b) => createHash("sha256").update(b).digest("hex");
+const sha = (/** @type {Uint8Array} */ b) => createHash("sha256").update(b).digest("hex");
+/** @param {string} cmd @param {string[]} [args] */
 const has = (cmd, args = ["--version"]) => { const r = spawnSync(cmd, args, { encoding: "utf8" }); return !r.error && r.status === 0; };
 const NO_PYTHON = !has("python3", ["-I", "-c", "import zipfile, csv"]) && "python3 is absent on this host";
 const NO_PILLOW = !has("python3", ["-I", "-c", "import PIL"]) && "Pillow is absent on this host";
 const NO_SOFFICE = !has("soffice") && "LibreOffice is absent on this host";
-const childEnv = (extra) => { const env = { ...process.env, ...extra }; delete env.NODE_EXTRA_CA_CERTS; return env; };
+const childEnv = (/** @type {{[name: string]: string}} */ extra) => { const env = { ...process.env, ...extra }; delete env.NODE_EXTRA_CA_CERTS; return env; };
+
+/** A value the test goes on to read; absent, the read fails here as it would have at the member.
+ *  @template T @param {T | null | undefined} v @param {string} what @returns {T} */
+const present = (v, what) => {
+  if (v === null || v === undefined) throw new TypeError(`the test reads ${what}, which is ${v}`);
+  return v;
+};
 
 /** The truth without its functions, for comparing two truths. */
 function plain(t) {
@@ -32,6 +41,7 @@ function plain(t) {
 }
 
 /* One small recipe of every kind. */
+/** @type {CorpusRecipe[]} */
 const EVERY_KIND = [
   { kind: "pdf", seed: "K-pdf", fonts: ["winansi", "type0"], size: { pages: 2, lines: 3 } },
   { kind: "png", seed: "K-png" }, { kind: "bmp", seed: "K-bmp" }, { kind: "gif", seed: "K-gif", size: { pages: 2, lines: 2 } }, { kind: "tiff", seed: "K-tiff", compression: "lzw" },
@@ -43,6 +53,7 @@ const EVERY_KIND = [
 /* ---------------------------------------------------------------- R19 */
 
 test("R19 every generator answers the same bytes and the same truth for the same recipe, with no clock and no unseeded randomness (Date.now and Math.random throw while it runs)", async () => {
+  /** @type {[string, string][]} */
   const first = [];
   for (const r of EVERY_KIND) { const f = generate(r); first.push([sha(await f.bytes()), JSON.stringify(plain(f.truth))]); }
   const { now } = Date, { random } = Math;
@@ -106,22 +117,29 @@ test("R19 a recipe that names a boundary builds exactly that size: a bound minus
 test("R24 truthOf(recipe) answers the truth generate(recipe) carries, for every kind, without building the file", async () => {
   for (const r of EVERY_KIND) assert.deepEqual(plain(truthOf(r)), { ...plain(generate(r).truth), size: plain(truthOf(r)).size }, r.kind);
   const huge = truthOf({ kind: "xlsx", seed: "T", size: { rows: 1048576, cols: 16385 } });
-  assert.equal(huge.cell(1048576, 16385).type, huge.cell(1, 16385).type, "a sheet of 17 billion cells is answered, not built");
+  assert.ok("cell" in huge, "an xlsx recipe's truth is a sheet's");
+  assert.equal(present(huge.cell(1048576, 16385), "the last cell").type, present(huge.cell(1, 16385), "the first row's last cell").type, "a sheet of 17 billion cells is answered, not built");
   const pdf = truthOf({ kind: "pdf", seed: "T", size: { pages: 10000, lines: 40 } });
-  assert.equal(pdf.page(10000).lines[39].split(" ")[0], "T-p10000-l40");
+  assert.ok(pdf.kind === "pdf", "a pdf recipe's truth is a PDF's");
+  assert.equal(present(present(pdf.page(10000), "page 10000").lines[39], "page 10000's line 40").split(" ")[0], "T-p10000-l40");
 });
 
 test("R24 pdfgen's truth agrees with pdf.js on a small file", async () => {
   const f = generate({ kind: "pdf", seed: "R24", fonts: ["macroman", "type0"], structure: "object-streams", size: { pages: 2, lines: 4 } });
   const o = await pdfjsText(await f.bytes());
-  if (o.skip) return;
-  const n = (t) => t.normalize("NFKC").replace(/\s+/g, " ").trim();
-  assert.deepEqual(o.texts.map(n), [1, 2].map((p) => n(f.truth.page(p).lines.join(" "))));
+  if ("skip" in o) return;
+  assert.ok("texts" in o, "pdf.js read the file");
+  assert.ok(f.kind === "pdf", "a pdf recipe's file is a PDF");
+  const truth = f.truth;
+  const n = (/** @type {string} */ t) => t.normalize("NFKC").replace(/\s+/g, " ").trim();
+  assert.deepEqual(o.texts.map(n), [1, 2].map((p) => n(present(truth.page(p), `page ${p}`).lines.join(" "))));
 });
 
 test("R24 imggen's truth agrees with Pillow (libtiff for TIFF) on a small file of each kind", { skip: NO_PILLOW }, async () => {
   for (const r of EVERY_KIND.filter((x) => ["png", "bmp", "gif", "tiff"].includes(x.kind))) {
     const f = await buildFixture(r), o = pillowPixels(f.path);
+    assert.ok("frames" in o, `${r.kind}: Pillow read the file`);
+    assert.ok("frames" in f.truth, `${r.kind}: the truth is a picture's`);
     assert.deepEqual(o.frames.map((x) => x.sha256), f.truth.pages.map((p) => p.sha256()), r.kind);
   }
 });
@@ -130,6 +148,7 @@ test("R24 sheetgen's CSV truth agrees with its RFC 4180 reading and with Python'
   const f = await buildFixture({ kind: "csv", seed: "R24", quoting: ["doubled", "newline", "tab"], ragged: true, header: "title" });
   const recs = rfc4180(readFileSync(f.path, "utf8"));
   const py = JSON.parse(spawnSync("python3", ["-I", "-c", "import sys,csv,json;print(json.dumps(list(csv.reader(open(sys.argv[1],newline='',encoding='utf-8')))))", f.path], { encoding: "utf8" }).stdout);
+  assert.ok("row" in f.truth, "a csv recipe's truth is a sheet's");
   for (let d = 1; d <= f.truth.rows; d++) {
     assert.deepEqual(recs[f.truth.headerRows + d - 1], f.truth.row(d));
     assert.deepEqual(py[f.truth.headerRows + d - 1], f.truth.row(d));
@@ -138,25 +157,34 @@ test("R24 sheetgen's CSV truth agrees with its RFC 4180 reading and with Python'
 
 test("R24 sheetgen's XLSX and docgen's DOCX truths agree with LibreOffice headless on a small file", { skip: NO_SOFFICE }, async () => {
   const x = await buildFixture({ kind: "xlsx", seed: "R24", types: ["text", "integer"], size: { rows: 6, cols: 2 } });
-  const recs = rfc4180(soffice(x.path, "csv").text);
+  const csv = soffice(x.path, "csv");
+  assert.ok("text" in csv, "LibreOffice converted the XLSX to CSV text");
+  assert.ok("row" in x.truth, "an xlsx recipe's truth is a sheet's");
+  const recs = rfc4180(csv.text);
   for (let d = 1; d <= 6; d++) assert.deepEqual(recs[d], x.truth.row(d));
   const w = await buildFixture({ kind: "docx", seed: "R24", size: { units: 4 } });
-  const text = soffice(w.path, "txt").text;
-  assert.deepEqual(text.split("\n").map((l) => l.trim()).filter(Boolean), [...w.truth.all()].map((u) => u.text));
+  const txt = soffice(w.path, "txt");
+  assert.ok("text" in txt, "LibreOffice converted the DOCX to text");
+  assert.ok("all" in w.truth, "a docx recipe's truth is a document's");
+  const text = txt.text;
+  assert.deepEqual(text.split("\n").map((/** @type {string} */ l) => l.trim()).filter(Boolean), [...w.truth.all()].map((u) => u.text));
 });
 
 test("R24 every package (XLSX, ODS, DOCX, PPTX, ODT, ODP) opens in unzip -t and Python's zipfile", { skip: NO_PYTHON }, async () => {
   for (const r of EVERY_KIND.filter((x) => ["xlsx", "ods", "docx", "pptx", "odt", "odp"].includes(x.kind))) {
     const f = await buildFixture(r);
     const u = unzipTest(f.path);
-    if (!u.skip) assert.ok(u.ok, `${r.kind}: ${u.output}`);
-    assert.ok(pyZipfile(f.path).ok, r.kind);
+    if (!("skip" in u)) assert.ok(u.ok, `${r.kind}: ${u.output}`);
+    const z = pyZipfile(f.path);
+    assert.ok("ok" in z, `${r.kind}: Python's zipfile read the file`);
+    assert.ok(z.ok, r.kind);
   }
 });
 
 /* ---------------------------------------------------------------- R25 */
 
 test("R25 loopbackOrigin serves generated files on 127.0.0.1 with the given statuses and headers, streamed from the generator", async () => {
+  /** @type {CorpusRecipe} */
   const pdf = { kind: "pdf", seed: "O1", size: { pages: 2, lines: 2 } };
   const o = await loopbackOrigin({
     "/doc.pdf": { body: pdf },
@@ -186,9 +214,10 @@ test("R25 redirects within the loopback are followed, a redirect off it is refus
   try {
     const r = await fetch(o.url("/a"));
     assert.deepEqual([r.status, r.redirected, await r.text()], [200, true, "end"]);
-    const raw = await new Promise((resolve, reject) => {
+    const raw = await new Promise((/** @type {(raw: Buffer) => void} */ resolve, /** @type {(e: Error) => void} */ reject) => {
       const s = net.connect(Number(new URL(o.origin).port), "127.0.0.1", () => s.write("GET /gz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"));
-      const parts = []; s.on("data", (d) => parts.push(d)); s.on("end", () => resolve(Buffer.concat(parts))); s.on("error", reject);
+      /** @type {Buffer[]} */
+      const parts = []; s.on("data", (/** @type {Buffer} */ d) => parts.push(d)); s.on("end", () => resolve(Buffer.concat(parts))); s.on("error", reject);
     });
     const split = raw.indexOf("\r\n\r\n");
     assert.match(raw.subarray(0, split).toString(), /content-encoding: gzip/i);
@@ -206,6 +235,7 @@ test("R25 redirects within the loopback are followed, a redirect off it is refus
 });
 
 test("R25 the origin makes no request of its own: every connection while it serves goes to the loopback", async () => {
+  /** @type {unknown[]} */
   const targets = [];
   const real = net.Socket.prototype.connect;
   net.Socket.prototype.connect = function (...args) { const a = args[0]; targets.push(typeof a === "object" ? (a.host ?? a.path ?? "localhost") : args[1] ?? "localhost"); return real.apply(this, args); };
@@ -274,7 +304,7 @@ test("R9 the generators create nothing outside the sandbox but their files in BI
   const build = `await import(${JSON.stringify(new URL("../../sandbox.mjs", import.meta.url).href)});
     const m = await import(${JSON.stringify(new URL("../../corpus.mjs", import.meta.url).href)});
     for (const r of [{ kind: "pdf", seed: 1 }, { kind: "png", seed: 1 }, { kind: "xlsx", seed: 1 }, { kind: "docx", seed: 1 }]) await m.buildFixture(r);`;
-  const run = (env) => spawnSync(process.execPath, ["--input-type=module", "-e", build], { encoding: "utf8", env: childEnv({ TMPDIR: H, ...env }), cwd: P });
+  const run = (/** @type {{[name: string]: string}} */ env) => spawnSync(process.execPath, ["--input-type=module", "-e", build], { encoding: "utf8", env: childEnv({ TMPDIR: H, ...env }), cwd: P });
   let r = run({ BIO_FIXTURE_CACHE: C });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(readdirSync(P).sort(), ["cache", "tmp"]);
