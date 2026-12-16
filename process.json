@@ -1,5 +1,5 @@
 {
-  "process": { "repository": "https://github.com/neobobkrause/process4", "version": "4.0.0", "commit": "f597cc74e8849e9974cd3e519a5fe16404802e1d" },
+  "process": { "repository": "https://github.com/neobobkrause/process4", "version": "4.0.0", "commit": "ac813b602d56186563a14800788d255704d43feb" },
   "state": { "url": "https://p4-state.believeinoakland.workers.dev", "product": "civicsmith" },
   "tranche_branch": "p4-tranche",
   "node": "26.10.0",
