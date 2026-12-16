@@ -1,0 +1,383 @@
+# Civicsmith harvest map
+
+Written 16 December 2026, revised the same day after Bob's review, from `neobobkrause/civicsmith-copy` at commit `b356b42` (main, 4 December 2026). This is an analysis, not a decision: every mode, wave and target below is a proposal for Bob to accept, change or strike.
+
+## 1. What the measurements say
+
+The old tree is not a tangle. Its layering is real, and that is why a harvest is possible at all. What stops it scaling is three kinds of coupling the folder structure does not show.
+
+| Measurement | Result |
+|---|---|
+| Modules registered in `build/modules.json` | 178, in 11 layers |
+| Source lines owned by those modules | 435,503 (about 34K of them a generated word table) |
+| Test lines owned by those modules | 639,663 |
+| Imports that reach a higher layer | 0 |
+| Import cycles between modules, and source imports of a later module in the order | 0 |
+| Test files that statically import a later module | 3 of 3,605 |
+| Test files that start a Worker runtime (Miniflare) | 154, in 34 modules |
+| Test files that spawn a child process | 102, in 40 modules |
+| Test lines owned by the last composition modules | `control-plane` 22,760 for 3,006 of source; `store-assembly` 11,793 for 3,780; `plane` 8,225 for 371 |
+| Runtime packages from npm | none; Node and Cloudflare built-ins only |
+| Tables in the one SQLite database | 624, owned by 86 modules |
+| Modules that issue SQL against a table another module owns | 77, across 340 module-and-table pairs |
+| Places that read `record-core`'s tables directly | 102 |
+| Modules below the interface that import the interface's word list | 137 of 141 |
+| Modules imported by the test world (`store-assembly`) | 117 |
+| Median exports from a module's `index.mjs` | 23 (widest: `case-grammar`, 210) |
+| Median code a module transitively imports | about 116K lines, leaving the word list out |
+
+The cross-table count comes from pattern matching on SQL keywords, not a parser, so treat it as an estimate. It may overcount where a table has a common name such as `events` or `content`.
+
+The three couplings:
+
+1. **The shared database.** Every module is handed the same SQLite handle. "Each module owns its tables" is a convention, and 77 modules break it. A module cannot be understood, tested or changed without knowing the tables of the modules it reads.
+2. **The word list at the bottom.** Refusals are localised where they are raised, so pure libraries such as the PDF reader import the interface's 34K-line word table. This one edge puts the interface underneath everything.
+3. **Central registries at the top.** The op table, the capability table, the act pre-flight, the feed producers, the answer envelope and the test world each import most of the product in order to enumerate it. Adding one capability means editing six central modules.
+
+4. **Tests that reach the whole product.** The source order is clean, so the circularity Bob describes is in the tests: early modules prove themselves by starting the built plane or a child process, which no import shows, and the composition modules at the end of the order hold tens of thousands of lines of tests for modules before them. The storage engine is also unabstracted: about 1,675 direct `sql.exec` calls in 168 source files.
+
+The first three have the same cure: the dependency points the other way. A package declares what it offers and registers it; nothing central imports it.
+
+## 2. The target shape
+
+This is my own reading, formed before hearing Bob's.
+
+**Foundations.** Pure packages that take bytes or values and return results. No storage, no clock, no words. Formats, recognisers, civil time, calculation, signatures, jurisdiction profiles, and the fleet workers.
+
+**Kernel.** Several small packages, not one:
+
+| Package | Owns | Drawn from |
+|---|---|---|
+| `kernel/grammar` | ids, canonical JSON, front matter, the one hash | `record-grammar` |
+| `kernel/store` | the database handle, migrations, transactions, id allocation, leases, history, purge; gives each package a handle that sees only its own tables | `record-core` |
+| `kernel/record` | the bundle, the one write path, the check gate with a registration seam, and a change feed | `promotion` |
+| `kernel/authority` | members, capabilities, the fence, projects | `member-roster`, `membership`, `project-roster` |
+| `kernel/credentials` | sessions, passwords, signer keys | `credentials` |
+| `kernel/provenance` | the register and receipts | `provenance` |
+| `kernel/ops` | how a package declares an act: who may call it, its grade, its answer shape, its refusal codes; admission and dispatch | `op-declarations`, `op-capabilities`, `op-grades`, `admission`, `answer-envelope`, `store-door`, `store-request`, `control-plane` |
+| `kernel/scheduler` | one alarm, consumers register | `scheduler` |
+| `kernel/instance` | which group, which profiles | `instance-setup` |
+
+**Slices.** Each is one capability end to end: its tables, its rules, its ops, its feed items and its screens. A slice imports kernel contracts and foundations, and other slices only through what they publish.
+
+**Edges.** Words, the interface shell, the composition root, distribution. They import slices; nothing imports them.
+
+Rules I would hold from the first commit:
+
+- A package's contract is one short file. Other packages and their sessions read the contract, never the source.
+- No package issues SQL against a table it does not own. A check enforces it.
+- Packages return codes; words are bound at the edge.
+- Central lists are assembled from registrations, never hand-written.
+- Every package is fully tested by its own tests, which run alone without booting the plane. Whole-product walks live in one end-to-end package at the top, and prove only that the parts are wired.
+- Storage is reached through the store package's contract, never by a raw engine call, so the engine can change with scale.
+- A size budget per package, with the split made when it is reached.
+
+## 3. Modes
+
+| Mode | Meaning |
+|---|---|
+| LIFT | Move nearly as is. Remove the word-list import and the process history in comments. Port a trimmed set of tests. |
+| RESHAPE | Keep the behaviour and most of the code. Redraw the boundary: narrow contract, no foreign SQL, register instead of being enumerated. |
+| REDESIGN | Design the contract fresh, then fill it using the old code as reference. Used for the kernel and the central registries. |
+| REBUILD | Re-specify from the canon and build fresh on the new kernel, with the old tests run as an oracle where they apply. |
+| DEFER | Not in the first spine. Stays in the old repo until its turn, then gets its own mode. |
+| DROP | Do not carry. The need is met another way. |
+
+Waves 0 to 7 are a proposed first spine: a group can install nothing yet, but a member can sign in, capture a document, read it, find it, ask a question that rests on it, and publish a signed case a stranger can verify. Which constructs belong in that spine is Bob's decision; section 6 lists the calls I was least sure of.
+
+### Totals by mode
+
+| Mode | Modules | Source lines | Test lines |
+|---|---:|---:|---:|
+| LIFT | 32 | 60,625 | 63,349 |
+| RESHAPE | 36 | 110,865 | 181,241 |
+| REDESIGN | 16 | 62,035 | 85,551 |
+| REBUILD | 9 | 32,608 | 64,133 |
+| DEFER | 79 | 153,767 | 219,786 |
+| DROP | 6 | 15,603 | 25,603 |
+| **All** | 178 | 435,503 | 639,663 |
+
+### Totals by wave
+
+| Wave | What | Modules | Old source lines | Old test lines |
+|---|---|---:|---:|---:|
+| 0 | Foundations that need nothing | 5 | 9,453 | 13,016 |
+| 1 | Kernel | 20 | 75,583 | 100,923 |
+| 2 | Intake slice | 7 | 18,268 | 36,350 |
+| 3 | Reading and content slice | 16 | 45,615 | 62,980 |
+| 4 | Find and minimal meaning slice | 7 | 20,140 | 27,751 |
+| 5 | Inquiry slice | 8 | 23,762 | 38,856 |
+| 6 | Publication slice | 11 | 31,649 | 58,299 |
+| 7 | Interface shell, feed, journeys (grows with each slice) | 7 | 20,334 | 36,507 |
+| dist | Distribution | 4 | 10,452 | 17,349 |
+| assistant | Assistant and AI runs | 16 | 30,562 | 49,001 |
+| action | Action layer | 14 | 34,470 | 44,164 |
+| later | Everything else deferred | 57 | 99,612 | 128,864 |
+| - | Dropped | 6 | 15,603 | 25,603 |
+
+Waves 0 to 7 together draw on 244,804 old source lines and 374,682 old test lines.
+## 4. Every module
+
+Importers and imports count other modules, from the actual import statements. Sizes are lines in files each module owns.
+
+### Old layer 1: Foundations
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `setup-words` | 33,655 | 505 | 165 | 0 | REDESIGN | 1 | edge/words | Imported by 137 of 141 modules below the interface. Keep the word data; invert the dependency so packages return codes and words are bound at the edge. |
+| `record-grammar` | 2,650 | 2,244 | 120 | 1 | RESHAPE | 1 | kernel/grammar | Ids, canonical JSON, front matter, the one hash. 60 exports and 120 importers: narrow it before anything builds on it. |
+| `jurisdictions` | 3,853 | 5,341 | 40 | 2 | LIFT | 0 | found/jurisdictions | Profiles as data plus validator. |
+| `civil-time` | 1,514 | 1,294 | 44 | 2 | LIFT | 0 | found/civil-time | Pure engine. |
+| `calc-grammar` | 1,441 | 1,083 | 15 | 3 | LIFT | later | found/calc | Pure engine; comes with calculations. |
+| `connection-grammar` | 709 | 957 | 18 | 3 | RESHAPE | 4 | slice/meaning | Registry of relationship kinds; the registration pattern is right and should move into the kernel contract style. |
+| `test-support` | 3,634 | 2,640 | 0 | 1 | DROP | - | - | Replace with a small test kit per package. Carry the ZIP writer only if a reader test needs it. |
+| `runtime-limits` | 561 | 1,094 | 36 | 1 | LIFT | 0 | found/runtime-limits | CPU and byte accounting a Worker cannot get otherwise. |
+| `signatures` | 917 | 1,901 | 14 | 1 | LIFT | 0 | found/signatures | SSHSIG and timestamp statements. |
+| `bundler` | 4,525 | 6,860 | 8 | 3 | RESHAPE | dist | dist/bundler | Keep verify-what-you-ship; lean on esbuild for the rest. Its tests reach nine later modules. |
+| `court-citations` | 4,535 | 398 | 1 | 1 | LIFT | later | found/court-citations | Vendored reporter and court data. |
+| `id-spaces` | 714 | 1,071 | 4 | 2 | LIFT | later | found/id-spaces | Pure judgement; comes with connections breadth. |
+| `subresources` | 1,620 | 745 | 11 | 2 | LIFT | 2 | found/html-capture | Pure over fetched bytes. |
+| `ooxml` | 2,608 | 3,386 | 12 | 1 | LIFT | 0 | found/formats-container | Dependency-free ZIP and XML container reader. |
+| `csv-reader` | 1,338 | 1,978 | 2 | 2 | LIFT | 3 | found/formats | Reader. |
+| `office-readers` | 4,730 | 4,088 | 5 | 5 | LIFT | 3 | found/formats | DOCX, PPTX, XLSX readers. |
+| `odf-reader` | 2,903 | 2,647 | 4 | 5 | LIFT | 3 | found/formats | ODT, ODS, ODP reader. |
+| `pdf-reader` | 5,765 | 5,964 | 7 | 3 | LIFT | 3 | found/formats-pdf | 5.8K lines in one file; split on the way in. |
+| `format-registry` | 505 | 1,373 | 6 | 5 | LIFT | 3 | found/formats | The one place a format is known; already an inversion point. |
+| `text-chain` | 2,085 | 2,150 | 12 | 2 | LIFT | 3 | found/text-chain | Transcription provenance chain rules. |
+| `site-profiles` | 1,127 | 971 | 2 | 2 | LIFT | 3 | found/recognisers | Host-stack recogniser. |
+| `docprofile` | 1,420 | 2,209 | 10 | 3 | LIFT | 3 | found/recognisers | Content-type recogniser and layered change. |
+| `doctypes` | 4,291 | 3,069 | 2 | 4 | LIFT | 3 | found/recognisers | Document kinds. |
+| `legistar-reader` | 526 | 560 | 3 | 2 | LIFT | later | found/readers-civic | Comes with following and events. |
+| `roster-reader` | 1,122 | 840 | 1 | 2 | LIFT | later | found/readers-civic | Comes with people. |
+| `court-doctypes` | 877 | 640 | 1 | 3 | LIFT | later | found/readers-civic | Comes with courts. |
+| `budget-doctypes` | 1,067 | 683 | 1 | 2 | LIFT | later | found/readers-civic | Comes with money. |
+| `image-codecs` | 3,584 | 3,953 | 2 | 2 | LIFT | 3 | found/images | Pure decoders; needed by the OCR tier. |
+| `pdf-pixels` | 1,757 | 3,042 | 3 | 4 | LIFT | 3 | found/images | Page to pixels; shares a package folder with pdf-worker today, separate them. |
+| `image-cover` | 1,348 | 1,766 | 2 | 3 | LIFT | later | found/images | Redaction for published copies. |
+| `doc-clean` | 1,157 | 1,530 | 1 | 5 | LIFT | later | found/images | Metadata stripping for member documents. |
+| `pdf-worker` | 404 | 1,121 | 0 | 4 | LIFT | 3 | fleet/pdf-worker | Already its own package. |
+| `ocr-worker` | 2,183 | 2,394 | 0 | 4 | LIFT | 3 | fleet/ocr-worker | Already its own package. |
+| `sheet-worker` | 968 | 1,000 | 1 | 3 | LIFT | later | fleet/sheet-worker | Already its own package; comes with workbooks. |
+| `file-scanner` | 3,049 | 3,161 | 1 | 3 | LIFT | later | fleet/file-scanner | Already its own package; comes with file safety. |
+
+### Old layer 2: Record and authority
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `member-roster` | 2,959 | 4,421 | 5 | 2 | REDESIGN | 1 | kernel/authority | One concept split three ways for size; design the authority contract once. |
+| `record-core` | 2,505 | 5,393 | 99 | 2 | REDESIGN | 1 | kernel/store | The centre of the hidden coupling: other modules issue SQL at its tables from 100 places. New store hands each package only its own tables plus published reads. |
+| `membership` | 1,681 | 5,367 | 100 | 4 | REDESIGN | 1 | kernel/authority | 100 importers. See member-roster. |
+| `project-roster` | 1,726 | 3,639 | 15 | 5 | REDESIGN | 1 | kernel/authority | Projects as working groups; minimal first, votes and rescue later. |
+| `ai-accounts` | 2,215 | 3,847 | 13 | 4 | DEFER | assistant | slice/assistant | Comes with the assistant. |
+| `credentials` | 2,799 | 5,171 | 17 | 5 | RESHAPE | 1 | kernel/credentials | Sessions, passwords, signer keys now; AI credentials and security tally later. |
+| `promotion` | 4,000 | 5,248 | 48 | 6 | REDESIGN | 1 | kernel/record | The one write path and the check gate. Keep the rule, add a registration seam so slices contribute checks without the kernel importing them. |
+
+### Old layer 3: Intake and provenance
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `host-governor` | 464 | 1,351 | 9 | 1 | LIFT | 2 | slice/intake | Small, self-contained pacing. |
+| `provenance` | 3,385 | 5,835 | 43 | 7 | RESHAPE | 1 | kernel/provenance | Trust root: register and receipts. Its tables are read directly from 55 places; publish reads instead. |
+| `attestation` | 603 | 1,122 | 9 | 6 | RESHAPE | 2 | slice/intake | Timestamps and co-archive. |
+| `provenance-routes` | 1,233 | 1,510 | 3 | 6 | DEFER | later | slice/intake | Route reconstruction and assessment. |
+| `capture-sources` | 2,909 | 3,445 | 7 | 5 | RESHAPE | 2 | slice/intake | Start with direct fetch and upload; Drive, archive and rendered pages follow. |
+| `acquisition` | 4,485 | 10,031 | 13 | 17 | REBUILD | 2 | slice/intake | In the old code this is the fetch act (fetch, hash, store, receipt), not parsing; parsing is reading-pipeline and extraction. Rebuild with capture as one evidentiary-transfer package. |
+| `capture` | 5,027 | 10,597 | 23 | 13 | REBUILD | 2 | slice/intake | See acquisition. 24 tables. |
+| `doorbell` | 1,206 | 2,509 | 7 | 6 | DEFER | later | slice/intake | Public intake without an account. |
+| `file-safety` | 3,411 | 4,925 | 3 | 14 | DEFER | later | slice/intake | Built and working in the old tree. Deferred here only as sequencing; recommended to move into wave 2 with the scanner. |
+| `sources` | 1,095 | 1,847 | 8 | 6 | DEFER | later | slice/intake | Source disclosure history. |
+
+### Old layer 4: Content
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `calibration` | 1,048 | 1,098 | 4 | 4 | DEFER | later | slice/reading | Engine fidelity measurements. |
+| `reading-pipeline` | 4,546 | 12,085 | 2 | 9 | RESHAPE | 3 | slice/reading | The tier ladder. 88 exports; publish the ladder, hide the rest. |
+| `extraction` | 4,989 | 10,623 | 22 | 15 | RESHAPE | 3 | slice/reading | Stores readings. Its tables are read directly from 27 places. |
+| `content` | 3,988 | 5,313 | 29 | 11 | RESHAPE | 3 | slice/content | The unit everything cites. Small sharp contract: extent grammar and content address. |
+
+### Old layer 5: Meaning, bias and retrieval
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `entities` | 2,642 | 4,370 | 32 | 11 | RESHAPE | 4 | slice/meaning | Registry and aliases first; bias subject registry later. |
+| `events` | 2,828 | 3,080 | 23 | 12 | DEFER | later | slice/meaning |  |
+| `lines` | 1,018 | 1,265 | 12 | 11 | DEFER | later | slice/meaning |  |
+| `local-facts` | 1,516 | 1,995 | 13 | 10 | DEFER | later | slice/meaning |  |
+| `connections` | 3,081 | 4,173 | 19 | 12 | RESHAPE | 4 | slice/meaning | Needed early because strength rests on the weakest connection. |
+| `observation-log` | 3,128 | 2,352 | 17 | 7 | RESHAPE | 4 | slice/find | Recording that a look found nothing is core doctrine; keep it in the first spine. |
+| `law-relations` | 933 | 1,140 | 2 | 4 | DEFER | later | slice/law |  |
+| `standards` | 3,623 | 4,021 | 19 | 17 | DEFER | later | slice/law | Comes with Action. |
+| `progressions` | 2,248 | 2,753 | 11 | 14 | DEFER | later | slice/meaning |  |
+| `money` | 1,643 | 2,191 | 15 | 13 | DEFER | later | slice/money |  |
+| `money-checks` | 1,026 | 1,336 | 4 | 8 | DEFER | later | slice/money |  |
+| `duties` | 2,224 | 2,479 | 13 | 18 | DEFER | later | slice/law |  |
+| `people` | 2,320 | 2,605 | 9 | 15 | DEFER | later | slice/people |  |
+| `explore` | 1,156 | 1,731 | 2 | 7 | DEFER | later | slice/meaning |  |
+| `bias` | 1,922 | 2,044 | 11 | 6 | RESHAPE | 6 | slice/bias | In the first spine by Bob's decision (16 Dec): undeclared bias is the danger, and a case should not publish without its declared lens. |
+| `query-language` | 3,028 | 2,124 | 3 | 7 | RESHAPE | 4 | slice/find | Grammar and compiler; pure once it stops reading other tables. |
+| `retrieval-browse` | 1,449 | 2,319 | 1 | 13 | DEFER | later | slice/find |  |
+| `retrieval` | 3,177 | 5,763 | 16 | 12 | REBUILD | 4 | slice/find | Reads 22 tables owned by other modules. Rebuild as an index fed by what packages publish. |
+| `calculations` | 4,281 | 5,066 | 10 | 14 | DEFER | later | slice/money |  |
+| `workbooks` | 1,732 | 1,907 | 2 | 8 | DEFER | later | slice/money |  |
+
+### Old layer 6: Inquiry and the assistant
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `inquiry-grammar` | 2,056 | 2,013 | 14 | 9 | RESHAPE | 5 | slice/inquiry | Document grammar and checks; registers with the kernel gate. |
+| `accepted-work` | 263 | 863 | 10 | 6 | DEFER | later | slice/publication | Comes with case import. |
+| `leg-earning` | 1,407 | 1,462 | 8 | 13 | RESHAPE | 5 | slice/inquiry | Rule engine. |
+| `inquiry` | 3,851 | 6,105 | 26 | 17 | REBUILD | 5 | slice/inquiry | The central working object. Rebuild on the new kernel with the old tests as oracle. |
+| `hypotheses` | 1,132 | 2,174 | 2 | 9 | DEFER | later | slice/inquiry |  |
+| `steps` | 1,715 | 1,514 | 9 | 11 | DEFER | later | slice/inquiry |  |
+| `citation` | 2,148 | 3,544 | 4 | 11 | REBUILD | 5 | slice/inquiry |  |
+| `basis-version-grammar` | 1,128 | 970 | 1 | 6 | RESHAPE | 5 | slice/inquiry |  |
+| `basis-versions` | 2,855 | 4,904 | 21 | 12 | REBUILD | 5 | slice/inquiry |  |
+| `strength` | 3,081 | 4,955 | 17 | 16 | RESHAPE | 5 | slice/inquiry | Derived, never stated; mostly arithmetic over published reads. |
+| `contradiction` | 3,834 | 4,469 | 11 | 15 | DEFER | later | slice/inquiry |  |
+| `run-rules` | 2,486 | 1,921 | 15 | 3 | DEFER | assistant | slice/assistant | Pure; lifts when the assistant comes. |
+| `ai-use` | 1,310 | 1,801 | 7 | 9 | DEFER | assistant | slice/assistant |  |
+| `ai-runs` | 3,812 | 4,760 | 13 | 17 | DEFER | assistant | slice/assistant |  |
+| `run-productions` | 2,239 | 2,196 | 4 | 17 | DEFER | assistant | slice/assistant |  |
+| `capture-requests` | 2,599 | 3,817 | 9 | 15 | DEFER | assistant | slice/assistant |  |
+| `reading-guides` | 1,156 | 1,285 | 4 | 6 | DEFER | assistant | slice/assistant |  |
+| `skills` | 2,913 | 3,216 | 4 | 10 | DEFER | assistant | slice/assistant |  |
+| `question-explorer` | 1,159 | 1,400 | 3 | 17 | DEFER | assistant | slice/assistant |  |
+| `answers` | 1,930 | 2,358 | 9 | 12 | DEFER | assistant | slice/assistant |  |
+| `agent-harness` | 1,875 | 898 | 1 | 3 | DEFER | assistant | fleet/agent | Pure control tables; lifts. |
+| `agent-model` | 1,023 | 1,604 | 2 | 1 | DEFER | assistant | fleet/agent | Lifts. |
+| `agent-runner` | 1,160 | 2,609 | 0 | 2 | DEFER | assistant | fleet/agent | Already its own package. |
+| `agent-steps` | 1,700 | 3,087 | 1 | 6 | DEFER | assistant | fleet/agent |  |
+| `agent-worker` | 2,642 | 13,687 | 0 | 7 | DEFER | assistant | fleet/agent | Already its own package; 13.7K test lines for 2.6K of source. |
+
+### Old layer 7: Understanding
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `intent` | 2,276 | 3,238 | 7 | 13 | DEFER | later | slice/understanding |  |
+| `investigation` | 1,583 | 1,274 | 5 | 15 | DEFER | later | slice/understanding |  |
+| `reevaluation` | 3,469 | 5,104 | 10 | 18 | DEFER | later | slice/understanding | The kernel must still emit "what changed" from day one so this can be added without reading ten foreign tables. |
+
+### Old layer 8: Publication
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `case-grammar` | 3,185 | 4,907 | 14 | 4 | RESHAPE | 6 | slice/publication | 210 exports, the widest surface in the tree. Decide the contract first. |
+| `corpus-export` | 1,126 | 1,146 | 3 | 9 | DEFER | later | slice/publication | "A group that cannot leave can be held": small, and arguably first-spine. |
+| `case-carriage` | 1,756 | 3,715 | 7 | 13 | RESHAPE | 6 | slice/publication | Fold into publication. |
+| `case-tensions` | 980 | 1,090 | 9 | 10 | DEFER | later | slice/publication |  |
+| `publication` | 3,842 | 6,317 | 17 | 16 | REBUILD | 6 | slice/publication | The one irreversible act. In a three-module import cycle with docket and public-read today. |
+| `publish-schedule` | 682 | 1,171 | 7 | 7 | DEFER | later | slice/publication |  |
+| `docket` | 1,661 | 2,698 | 9 | 17 | DEFER | later | slice/publication |  |
+| `public-read` | 4,220 | 11,094 | 10 | 10 | RESHAPE | 6 | slice/public-read | Unauthenticated reads; keep it a separate package with its own door. |
+| `project-stage` | 381 | 605 | 3 | 6 | DEFER | later | slice/publication |  |
+| `network-notices` | 1,408 | 2,056 | 6 | 13 | DEFER | later | slice/network |  |
+| `case-catalogue` | 1,015 | 377 | 2 | 4 | RESHAPE | 6 | slice/publication | Well-formedness checks; registers with the gate. |
+| `ratification` | 4,102 | 8,886 | 7 | 27 | REBUILD | 6 | slice/publication | Imports 27 modules. Minimal two-signature ceremony first. |
+| `case-checker` | 2,243 | 3,207 | 6 | 12 | RESHAPE | 6 | tool/case-checker | A pure function a stranger can run. Keep it standalone; today it reads 14 foreign tables. |
+| `case-import` | 2,701 | 4,350 | 6 | 16 | DEFER | later | slice/network | 21 tables. |
+| `case-disclosures` | 2,447 | 4,225 | 4 | 28 | RESHAPE | 6 | slice/publication | Minimal disclosures in the first spine; imports 28 modules today. |
+| `case-account` | 925 | 1,800 | 5 | 11 | DEFER | later | slice/publication |  |
+| `case-inputs` | 1,602 | 2,586 | 7 | 11 | DEFER | later | slice/publication |  |
+| `case-authoring` | 3,121 | 7,986 | 5 | 28 | REBUILD | 6 | slice/publication | Minimal preparation of a case. |
+| `review` | 1,727 | 3,281 | 3 | 15 | DEFER | later | slice/publication |  |
+| `case-check` | 423 | 857 | 4 | 7 | DEFER | later | slice/publication |  |
+
+### Old layer 9: Action
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `conformance` | 2,740 | 4,425 | 10 | 19 | DEFER | action | slice/action |  |
+| `consequences` | 2,140 | 2,983 | 6 | 18 | DEFER | action | slice/action |  |
+| `action-grammar` | 2,578 | 2,366 | 10 | 6 | DEFER | action | slice/action | Pure grammar; lifts. |
+| `action-records` | 1,049 | 1,296 | 3 | 10 | DEFER | action | slice/action |  |
+| `actions` | 3,574 | 3,743 | 12 | 22 | DEFER | action | slice/action |  |
+| `action-holds` | 1,315 | 2,058 | 6 | 12 | DEFER | action | slice/action |  |
+| `action-clocks` | 2,162 | 2,757 | 8 | 16 | DEFER | action | slice/action |  |
+| `action-replies` | 690 | 904 | 3 | 7 | DEFER | action | slice/action |  |
+| `filing-templates` | 1,939 | 2,455 | 7 | 6 | DEFER | action | slice/action |  |
+| `filings` | 3,822 | 5,162 | 7 | 28 | DEFER | action | slice/action |  |
+| `escalation` | 2,350 | 4,194 | 7 | 13 | DEFER | action | slice/action |  |
+| `action-plans` | 3,395 | 3,589 | 6 | 19 | DEFER | action | slice/action |  |
+| `plan-work` | 1,427 | 1,419 | 5 | 15 | DEFER | action | slice/action |  |
+
+### Old layer 10: Operations
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `monitoring` | 4,262 | 5,812 | 8 | 24 | DEFER | later | slice/operations |  |
+| `following` | 2,359 | 3,241 | 5 | 20 | DEFER | later | slice/operations |  |
+| `link-sweep` | 1,232 | 1,474 | 4 | 12 | DEFER | later | slice/operations |  |
+| `scheduler` | 1,047 | 4,008 | 5 | 28 | REDESIGN | 1 | kernel/scheduler | One alarm and a consumer registry is right; today it imports 28 modules. Consumers should register with it. |
+
+### Old layer 11: Interface and distribution
+
+| Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `wizard-scripts` | 2,903 | 4,185 | 10 | 8 | DEFER | later | ui/wizards |  |
+| `op-grades` | 3,689 | 3,710 | 3 | 1 | RESHAPE | 1 | kernel/ops | Each op's grade belongs beside the op that declares it. |
+| `affordances` | 2,859 | 7,690 | 5 | 40 | REDESIGN | 7 | kernel/ops | Act pre-flight imports 40 modules. Each slice should declare its own acts. |
+| `tasks` | 1,709 | 2,759 | 4 | 10 | DEFER | later | ui/feed |  |
+| `machinery-producers` | 1,209 | 1,206 | 2 | 15 | DROP | - | - | Each slice registers its own feed items. |
+| `action-producers` | 1,571 | 1,884 | 2 | 16 | DROP | - | - | Same. |
+| `queue-producers` | 3,707 | 4,616 | 2 | 28 | DROP | - | - | Same; reads 10 foreign tables. |
+| `notice-producers` | 1,702 | 3,464 | 2 | 25 | DROP | - | - | Same. |
+| `queue` | 3,550 | 6,345 | 4 | 16 | RESHAPE | 7 | ui/feed | Feed core with a producer registry. |
+| `translations` | 1,027 | 1,575 | 4 | 8 | DEFER | later | edge/words | Group translations sit on the new words package. |
+| `instance-setup` | 3,884 | 6,102 | 8 | 25 | RESHAPE | 1 | kernel/instance | 24 tables; first spine needs identity and profile choice only. |
+| `op-capabilities` | 927 | 128 | 1 | 0 | REDESIGN | 1 | kernel/ops | Central table of every op. Replace with per-package declaration. |
+| `op-declarations` | 3,469 | 6,939 | 8 | 3 | REDESIGN | 1 | kernel/ops | 111 exports. Same. |
+| `admission` | 1,653 | 3,107 | 4 | 8 | REDESIGN | 1 | kernel/ops | Who may call an op, judged before it runs: keep the rule. |
+| `answer-envelope` | 903 | 1,766 | 5 | 88 | REDESIGN | 1 | kernel/ops | One answer shape is right; today it imports 88 modules to decorate refusals. |
+| `store-door` | 715 | 2,171 | 1 | 20 | REDESIGN | 1 | kernel/ops |  |
+| `signin-door` | 343 | 515 | 3 | 2 | DEFER | assistant | slice/assistant |  |
+| `store-assembly` | 3,780 | 11,793 | 1 | 117 | DROP | - | - | Imports 117 modules to build the world. A small composition root plus per-package test kits replaces it, with its 11.8K lines of tests. |
+| `store-request` | 559 | 4,184 | 1 | 8 | REDESIGN | 1 | kernel/ops |  |
+| `interface-assets` | 192 | 546 | 4 | 0 | LIFT | 7 | ui/assets | Frozen design data. |
+| `interface-shell` | 3,439 | 8,555 | 2 | 6 | RESHAPE | 7 | ui/shell | Page, frame, session and routing. |
+| `screens-entry` | 1,198 | 2,754 | 1 | 0 | RESHAPE | 7 | ui/screens | Screens already reach the plane only through ops, which is the right boundary. Carry each with its slice. |
+| `screens-wizards` | 941 | 2,301 | 1 | 1 | DEFER | later | ui/screens |  |
+| `screens-settings` | 5,483 | 7,776 | 2 | 0 | RESHAPE | 7 | ui/screens | Members and account first. |
+| `screens-intake` | 3,160 | 9,059 | 2 | 0 | RESHAPE | 2 | ui/screens | Travels with the intake slice. |
+| `screens-daily` | 4,375 | 8,012 | 1 | 2 | RESHAPE | 4 | ui/screens | Home and find; travels with the find slice. |
+| `screens-inquiry` | 7,236 | 14,903 | 1 | 4 | RESHAPE | 5 | ui/screens | 7.2K lines; travels with the inquiry slice, assistant panel later. |
+| `screens-investigate` | 3,618 | 7,879 | 1 | 1 | DEFER | later | ui/screens |  |
+| `screens-publish` | 3,796 | 5,541 | 1 | 0 | RESHAPE | 6 | ui/screens | Travels with the publication slice. |
+| `screens-action` | 5,289 | 6,813 | 1 | 1 | DEFER | action | ui/screens |  |
+| `control-plane` | 3,006 | 22,760 | 1 | 34 | REDESIGN | 1 | kernel/ops | The HTTP door. 22.8K test lines against 3K of source, most of them whole-product walks. |
+| `plane` | 371 | 8,225 | 0 | 24 | REDESIGN | 1 | app/plane | Composition root; should stay a few hundred lines. |
+| `installer-steps` | 2,182 | 2,697 | 1 | 3 | DEFER | dist | dist/installer | Lifts when distribution comes. |
+| `installer` | 3,277 | 7,174 | 0 | 7 | DEFER | dist | dist/installer | Already its own package. |
+| `site` | 468 | 618 | 0 | 2 | DEFER | dist | dist/site | Trivial lift. |
+| `stewards` | 879 | 853 | 0 | 2 | DEFER | later | dist/stewards |  |
+| `journey-check` | 3,613 | 2,841 | 0 | 1 | RESHAPE | 7 | e2e/journeys | End-to-end walk; grows one journey per slice. |
+## 5. Assets that are not code
+
+| Asset | Size | Proposal |
+|---|---|---|
+| `docs/architecture/` canon | 25 files, 19K lines | The most valuable thing in the repo. Distil into one product brief plus one spec per construct, with ruling ids and amendment history removed. Keep the originals in the old repo. |
+| `build/requirements/<module>.md` | 179 files, 27K lines | Mine for behaviour when a module's turn comes. Do not carry: each line is tied to old boundaries and its own history. |
+| Bob's product rulings (`build/rulings-product/`, DEC series) | 9 subject files | Fold the ones still in force into the construct specs as plain statements. |
+| `docs/development/ux-substrate/` and `words.json` | 133 files | Carry as design input to the interface edge. |
+| Old tests | 640K lines | An oracle, not cargo. Run the relevant ones against a lifted module once, then write fewer tests named for behaviour. The 425 files named for a tranche and the 62 that boot the whole plane do not carry. |
+| `build/plan`, `build/jobs`, `build/rulings.md`, `process/` | about 12,000 files | Stay in the old repo as history. |
+| `docs/development/measurements/` | 76 files | Keep reachable: these are facts about real documents and platform limits that were expensive to learn. |
+| Fixtures (PDFs, spreadsheets, captured pages) | several hundred files | Carry only those a ported test uses. |
+
+## 6. The open calls, after Bob's review (16 December)
+
+1. **The assistant.** Decided: the spine works without AI. The assistant follows the spine, but the kernel treats an AI as a class of caller from the first contract, so it arrives as a new caller and not a new architecture.
+2. **Declared bias.** Decided: in the first spine. Moved to wave 6 with publication.
+3. **File safety.** Open. It is built in the old tree (`file-safety`, with the `file-scanner` fleet member). The deferral was my sequencing only. Recommended: move both into wave 2.
+4. **Corpus export.** Open. Recommended: in the first spine; it is about 1,100 lines and guards a founding principle.
+5. **Capture and acquisition.** Bob's distinction is capture as evidentiary transfer and acquisition as parsing what a captured document contains. The old code uses the names differently: both `capture` and `acquisition` are the fetch-and-store side, and parsing is `reading-pipeline` and `extraction`. Proposed: two packages named for Bob's distinction, Capture from the first pair and Acquisition from the second. Naming is Bob's call.
+6. **One authority package.** Agreed.
+7. **Storage and scale.** Open, and the largest kernel decision. Nothing in the old code abstracts the engine. I found no multi-object or large-scale storage design in the repo's documents; if it lives elsewhere, it should be an input to the architecture.
+
+## 7. What I did not examine
+
+- The interface's quality and whether the deployed product works end to end.
+- The `process4` and `neoprocess` repositories.
+- The contents of the fixtures and the measurement files.
+- Whether old tests pass in full: I ran three modules (497 of 498 passed, on Node 22 rather than the pinned 26).
