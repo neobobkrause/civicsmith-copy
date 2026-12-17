@@ -258,6 +258,25 @@ for i, (a, b) in enumerate([('A package asks for a kind of work', 'it names the 
 key(f, 620, 392, ['kernel', 'slice', 'edge'])
 f.save()
 
+# ---------------------------------------------------------------- 10 storage roles
+f = Fig('fig-10-storage-roles', 960, 452, 'Three storage roles and how each grows across the service levels')
+cols = [(166, 'Record', 'SQLite in Durable Objects', 'kernel'), (430, 'Blobs', 'objects in R2, by digest', 'found'), (694, 'Bulk', 'Parquet or Iceberg in R2; optional', 'edge')]
+for x, a, b, t in cols:
+    f.box(x, 20, 250, 56, [(a, 'h'), (b, 's')], t)
+rows = [('Holds', 92, 84, [['structured records, the one write', 'path, the full-text index,', 'visibility checks'],
+                           ['captured files, kept whole;', 'proposed: extracted text bodies,', 'stored once'],
+                           ['large tables, cold history,', 'read models that span projects;', 'always re-creatable']]),
+        ('Level 1', 190, 64, [['one object'], ['one bucket'], ['not used']]),
+        ('Level 2', 268, 76, [['one object per project,', 'plus one shared object'], ['the same bucket'], ['large tabular sources as Parquet,', 'if measurement shows the need']]),
+        ('Level 3', 358, 76, [['busy projects split further,', 'reads cached'], ['the same bucket'], ['Iceberg tables fed by the change', 'feed, for background queries']])]
+sub = {'Holds': '', 'Level 1': 'Team', 'Level 2': 'Organization', 'Level 3': 'Coalition, institution'}
+for name, y, h, cells in rows:
+    f.lines(20, y + h / 2, [(name, 'b')] + ([(sub[name], 's')] if sub[name] else []), 'start')
+    for (x, _, _, _), c in zip(cols, cells):
+        f.box(x, y, 250, h, [(l, 'n') for l in c], 'plain')
+f.raw(f'<path d="M16 182 L944 182" stroke="{RULE}" stroke-width="1.5"/>')
+f.save()
+
 # ---------------------------------------------------------------- 8 modes
 MODES = [('LIFT', 'move nearly as is', 60625, 32), ('RESHAPE', 'keep the code, redraw the boundary', 134976, 47),
          ('REDESIGN', 'new contract, old code as reference', 66367, 18), ('REBUILD', 're-specify and build fresh', 32608, 9),

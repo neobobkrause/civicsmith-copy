@@ -32,6 +32,12 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 - **Laws, standards, policies, judgments: the canon already rules them separate constructs**, and about four fifths of the `standards` module is one shared core. The packaging proposal changes accordingly.
 - **The assistant: only account transition is built.** Provider neutrality and the catalogue are designed in a plan folder; routing between a member and an AI does not exist.
 
+**Sixth revision, 17 December: Bob's decisions on the fifth, and a storage assessment**
+
+- Decided: the receipt-first capture gate; work routing in the kernel; Anthropic as one provider among several; a shared core with thin layers for laws, standards, policies and judgments; tables exposed where the full set of tradeoffs justifies it.
+- File safety tools, like AI providers, are chosen by each group from a catalogue.
+- The October storage design is an input, not a constraint: storage is re-derived as the architecture changes. `STORAGE-ASSESSMENT.md` beside this file assesses SQLite, Iceberg and Parquet for service levels 2 and 3.
+
 ## 1. What the measurements say
 
 The old tree is not a tangle. Its layering is real, and that is why a harvest is possible at all. What stops it scaling is four kinds of coupling the folder structure does not show.
@@ -82,6 +88,8 @@ All four have the same cure: the dependency points the other way. A package decl
 ![Two panels. Today: module tests boot the whole product, central registries import most of it, 76 modules query tables they do not own, and 137 of 141 import the interface word list. Target: a package is tested alone, reaches only its own tables through the store contract, registers with the kernel, and has words bound to its codes at the edge.](figures/fig-1-couplings.svg)
 
 ## 2. The target shape
+
+**The objective** (Bob, 17 December): a cleaner, pared-down, more modular architecture, built around tiers with narrow interfaces and with proper isolation of, and shared access to, tables. Every proposal below is to be judged against that, and against the full set of architectural and operational tradeoffs, not against a rule applied for its own sake.
 
 The first version of this section was my own reading, formed before hearing Bob's. This version reconciles it with Bob's first architecture notes of 16 December. More notes are to come.
 
@@ -172,7 +180,7 @@ The old tree has one module for all of this, `standards`, and uses "standard" fo
 - **Regulator and agency judgments are not held.** Only court decisions are, with their links and treatments in `law-relations`. Regulators appear as forums of proceedings, never as the source of a judgment. This is new work.
 - **Most of the module is one shared shape.** By an estimate from function ranges, 80 to 85% of `standards` is common to every kind: identity, citation, issuer, period, what was in force on a date, per-provision force, proposals and adoption, `bindsAt`. Its 27 consumers almost always ask "read, in force, binds" without regard to kind.
 
-**What that does to the packaging.** I had proposed four packages over a small pure library. The evidence does not support "small", and the shared part owns tables, so it cannot be a pure library. The proposal is now:
+**The packaging** (agreed by Bob, 17 December: a shared core with thin layers over it). I had first described the core as a small pure library. The evidence is that the shared part is about four fifths of today's module and owns tables, so it is a package, and paring it down is part of the redesign:
 
 - One package, `substrate/norms`, owns the shared shape and its storage, and answers the kind-blind questions the 27 consumers ask.
 - Four thin packages, `law`, `standards`, `policies` and `judgments`, each register their kinds with it and own what is particular to them: amendment and codification for law; editions, adoption and access for standards; mandatory and discretionary force, sight and release for policies; links, treatments and standing for judgments, plus the new regulator and agency work.
@@ -212,6 +220,8 @@ The justification is ordinary engineering judgement (Bob, 17 December), weighed 
 
 The cases I would expect to pass are those where a function call per row cannot do the job: a join across many rows for find or traverse, or a bulk read for export. The usual alternatives remain, and each has its own cost: a read function (narrowest, slow for joins), or a consumer-owned read model fed by the change feed (no widening, but the data is held twice).
 
+Bob's direction on these (17 December): decide each on the full complement of architectural and operational tradeoffs, not dogma; a table is exposed where that is justified.
+
 The measurement gives the first cases to decide. `bundles`, `register`, `content`, `captured_locators` and `files` are each read directly by 18 to 66 modules. For each, the choice is a read function or a declared exposure, on the four grounds above. `corpus-export` reads eleven foreign tables through a generic pager; a bulk read for export is a case I would expect to pass.
 
 Two things follow whichever way a case is decided:
@@ -236,9 +246,9 @@ Three things from the reading that shape the new package:
 - **There is a built precedent for the catalogue.** File safety already has a provider catalogue for outside tools, with an administrator's screen to choose and add one. The AI catalogue can take the same shape.
 - **The nearest thing to routing is `steps`,** which records a step as done by a member or by the system through one op. It records who did the work; it does not choose. The canon states the principle "with and without the assistant" as paired ops, not as a router. So routing is new design, and it removes the need for those 92 files to ask who is calling.
 
-One conflict needs Bob's word: the AI design lane's charter says Anthropic is excluded from the supported list, and the later product-rulings summary says Anthropic is one provider of the multi-AI design.
+Anthropic is one provider of the multi-AI design (Bob, 17 December). The AI design lane's charter, which says it is excluded, is out of date on that point.
 
-**Where the routing contract lives.** I agree with the aim and would place the contract one tier lower than the assistant. If a substrate or kernel package calls a function in the assistant package, it imports upward, and it stops working in a group that has no assistant. So the contract belongs in the kernel, as `kernel/work`:
+**Where the routing contract lives** (agreed by Bob, 17 December: in the kernel). The contract sits one tier lower than the assistant. If a substrate or kernel package calls a function in the assistant package, it imports upward, and it stops working in a group that has no assistant. So the contract belongs in the kernel, as `kernel/work`:
 
 - A package declares a kind of work: what is asked, the shape of the answer, and which classes of actor may do it.
 - Routes register. The feed registers the member route and is always present. The assistant package registers the AI route when a group enables it.
@@ -285,7 +295,11 @@ Capture and acquisition are two halves of one intake package, named in Bob's sen
 - A gate is added after capture. Nothing is read, searched, cited or published until it has a scan verdict.
 - A threat found, or no verdict, leaves the bytes held as evidence and out of use. The original opens only in safe view, as now.
 
-This closes the gap the old requirements name without discarding evidence. Its cost is latency between capture and first use, and a rule is needed for what happens when the scanner is down: I would hold, and say so plainly to the member. Both are Bob's to weigh.
+This closes the gap the old requirements name without discarding evidence. Bob agreed this shape on 17 December: true file safety, without discarding evidence unless necessary. Its cost is latency between capture and first use. When there is no verdict, including when the scanner is down, the document stays held and the member is told why.
+
+**File safety tools are chosen by the group.** As with AI providers, a group selects which file safety tools to use, according to the licences it already holds and what it can afford to add (Bob, 17 December). The old code has this already: a catalogue of outside scanners, rebuilders, sandboxes and reputation services, each opt-in with a stated data-handling declaration, an administrator's screen to choose and add one, and a refusal of any service that shares samples. ClamAV is the default that needs no licence.
+
+That makes two provider catalogues with the same shape: AI providers and file safety tools. I would define the catalogue once, as a small kernel contract (an entry, its declaration of what data leaves the group, who may enable it, and the credentials it needs), and let the assistant and intake each register their kind of provider. This is a proposal, not yet discussed.
 
 **Figure 6. The intake package: kept as evidence at once, used only after a verdict.**
 
@@ -294,6 +308,8 @@ This closes the gap the old requirements name without discarding evidence. Its c
 Two smaller findings. `file-safety` imports `capture` to serve original bytes, which inverts the layering and goes away when both are one package. And `doc-clean`, the metadata stripper, is not part of intake: its only caller makes a cleaned copy when a member's file travels out in a case.
 
 ### Storage and scale
+
+**Status of what follows** (Bob, 17 December): the October design reflects the storage element as it stood then. The re-architecture changes the workflow's structure, and storage, like every other element, is to be re-derived as that work proceeds. Whether SQLite can carry levels 2 and 3, and what role Iceberg or Parquet might have, is assessed in `STORAGE-ASSESSMENT.md`.
 
 The design work Bob referred to exists. It is not in `docs/architecture/`; it is in `build/rulings.md`, `build/plan/next.md` and a study at `build/plan/lane-performance/service-levels.html`.
 
@@ -661,35 +677,37 @@ Importers and imports count other modules, from the actual import statements. Si
 4. **One authority package.** Agreed.
 5. **Narrow interfaces; tables private by default** (17 December). A table may be exposed outside its package where that is justified, and the exposure is then part of the interface. The grounds are the usual ones: interface fragility, minimum visible complexity, execution performance, encapsulation.
 6. **The assistant package has four jobs** (17 December): a provider-neutral interface, a provider catalogue, account transition, and routing of work between a member and an AI.
-7. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
+7. **The capture gate** (17 December). Capture is unconditional and keeps evidence; nothing is used before a scan verdict.
+8. **File safety tools are chosen by the group** from a catalogue, as AI providers are (17 December).
+9. **Work routing lives in the kernel** (17 December).
+10. **Anthropic is one provider of the multi-AI design** (17 December).
+11. **Laws, standards, policies and judgments: a shared core with thin layers** (17 December).
+12. **Storage is re-derived with the architecture** (17 December). The October design is an input.
+13. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
 ### Leaning, not yet firm
 
-8. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
+14. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
 ### Settled by reading the old repository (17 December)
 
-9. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
-10. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
-11. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
-12. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
-13. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
+15. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
+16. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
+17. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
+18. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
+19. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
 
 ### Open
 
-14. **The capture gate.** Proposed: keep capture unconditional, and hold reading, search and publication until a scan verdict. The old code gates only opening. And what happens when the scanner is down: proposed, hold and say so.
-15. **Where the routing contract lives.** Proposed: in the kernel as `kernel/work`, with the assistant registering the AI route. Bob described the functions as the assistant package's. The behaviour is the same; the difference is which way the import points.
-16. **Is Anthropic a supported provider?** The AI design lane's charter says excluded; the later product-rulings summary says it is one provider among several.
-17. **One norms package under four constructs.** Proposed on the evidence that four fifths of `standards` is shared. The alternative is four independent packages that duplicate the shared shape.
-18. **Iceberg.** Not in any document. Is it still intended for Level 3, or does "bulk tables in R2" cover it?
-19. **Is the October storage design still current?** Three levels, record split per project for the beta. If so, `kernel/store` is designed for Level 2 from the first contract.
-20. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each.
-21. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
-22. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
-23. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard". I would use "norm"; Bob's call.
-24. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
-25. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
-26. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
+20. **Storage engines for levels 2 and 3.** Assessed in `STORAGE-ASSESSMENT.md`; its recommendation is for Bob to accept or change.
+21. **One provider catalogue for AI and file safety.** Proposed above; not yet discussed.
+22. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each, on the full tradeoffs. Work to do, not a ruling to wait for.
+23. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
+24. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
+25. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard". I would use "norm"; Bob's call.
+26. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
+27. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
+28. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
 
 ## 7. What was examined, and what was not
 
