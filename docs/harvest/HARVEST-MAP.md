@@ -130,6 +130,8 @@ The constructs (time, money, law and the rest) are the primary source substrate 
 
 **What "understanding" means** (Bob, 17 December). Judgment is what comes of bringing perspective, evidence, reasoning, prior knowledge and experience together to reach a sound decision. Experienced people such as journalists, activists and lawyers provide it. Civicsmith does not make the judgment, and neither does an AI: by Bob's ruling the machine may do the looking and the member does the concluding (`PRINCIPLES.md` section 3). Civicsmith, with an optional AI in a supporting role, assembles what a judgment is made from and creates the occasion for a member to make it. "Understanding" is Bob's word for that assembled substrate: data, reasoning, and experience in the form of hunches, leads, contradictions and the like.
 
+**Four parties, not two** (Bob, 17 December). The relationship is not only between the AI and the person. Evidence and reasoning are the third and fourth parties. People tend to insert and over-weight their own bias and narrative. Civicsmith lets a hunch or a bias into an investigation, because an unproven one sometimes turns out to be true, but it grades something as true only when the evidence supports it through solid reasoning. So the member is fenced too: a member concludes and stands behind a conclusion, and the record, not the member, computes what grade it carries. `PRINCIPLES.md` section 3.0 sets this out.
+
 So understanding is not one more tier of data above meaning. It is three things brought together for a person who is about to judge:
 
 | Part | What it is | Where it lives in this map |
@@ -388,6 +390,7 @@ The design work Bob referred to exists. It is not in `docs/architecture/`; it is
 - Every capability is an op. The interface and the assistant are two clients of the same ops.
 - A package that needs looking done asks `kernel/work`. It never imports the assistant. Only looking is routed; the assistant's result is a proposal, and a member's act decides.
 - The machine may do the looking; the member does the concluding. No machine credential reaches an op that accepts, attests, ratifies or captures.
+- Grades and strength are computed from evidence, by reasoning the record can show. No caller of any class, member or machine, has an op that sets one. A hunch or a bias is held, labelled, and never counted as support.
 - Every capture is kept as evidence at once and never altered. Nothing captured is read, searched, cited or published before it has a scan verdict.
 - A construct is added by writing a package that meets the construct contract. No kernel or traversal change.
 - A size budget per package, with the split made when it is reached.
@@ -740,32 +743,33 @@ Importers and imports count other modules, from the actual import statements. Si
 17. **Understanding** is the combined substrate of data, reasoning and experience on which members, with an optional AI, make judgments (17 December).
 18. **Corpus export is in the first spine** (17 December).
 19. **An AI's judgment may not stand on its own** (17 December, restating DEC-24). The machine may do the looking; the member does the concluding. `PRINCIPLES.md` holds the full set of rules.
-20. **The split is designed before the kernel contracts** (17 December). Done on paper in `SPLIT-DESIGN.md`.
-21. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
+20. **Evidence and reasoning are parties to the relationship** (17 December). A hunch or bias may be part of an investigation; it is graded as true only when the evidence supports it through solid reasoning.
+21. **The split is designed before the kernel contracts** (17 December). Done on paper in `SPLIT-DESIGN.md`.
+22. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
 ### Leaning, not yet firm
 
-22. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
+23. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
 ### Settled by reading the old repository (17 December)
 
-23. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
-24. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
-25. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
-26. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
-27. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
+24. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
+25. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
+26. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
+27. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
+28. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
 
 ### Open
 
-28. **The split design's five questions** (`SPLIT-DESIGN.md` section 7): the five scopes as the starting shape; whether a project can hide a captured document; where questions and findings live; "commit, then projections" for the write path; one extra hop per call.
-29. **Three tensions with the principles** (`PRINCIPLES.md` section 5), chiefly the capture gate against "no tool gates work".
+29. **The split design's five questions** (`SPLIT-DESIGN.md` section 7): the five scopes as the starting shape; whether a project can hide a captured document; where questions and findings live; "commit, then projections" for the write path; one extra hop per call.
+30. **Three tensions with the principles** (`PRINCIPLES.md` section 5), chiefly the capture gate against "no tool gates work".
 
-30. **Where the assistant, action and distribution sit relative to the beta.**
+31. **Where the assistant, action and distribution sit relative to the beta.**
 
-31. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each, on the full tradeoffs. Work to do, not a ruling to wait for.
-32. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
-33. **Which constructs come before inquiry.** Recommended: time and money, the rest between inquiry and the beta, with each remaining construct's contract checked on paper first. Section 3 sets out the tradeoffs.
-34. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
+32. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each, on the full tradeoffs. Work to do, not a ruling to wait for.
+33. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
+34. **Which constructs come before inquiry.** Recommended: time and money, the rest between inquiry and the beta, with each remaining construct's contract checked on paper first. Section 3 sets out the tradeoffs.
+35. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
 
 ## 7. What was examined, and what was not
 

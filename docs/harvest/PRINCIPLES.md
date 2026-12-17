@@ -36,9 +36,35 @@ Its product is the trustworthiness of the record: "A defect that lets the record
 | A supported case is easy; an unsupported one is hard | "make a supported case easy to build and an unsupported one hard to state" | Case Making §4a |
 | Respect the member | "inform once at the act, never nag"; the weight of an act is felt in proportion to what it commits | DEC-69; K356 |
 
-## 3. The machine and the member
+## 3. The machine and the member, and the two parties that outrank both
 
-### 3.1 The boundary
+### 3.0 Four parties, not two
+
+Bob's correction of 17 December: the relationship is not only between the AI and the person. There are four parties, and the third and fourth are **evidence** and **reasoning**.
+
+> Humans tend to insert and overly weight their own bias and narrative into investigations… the system allows those elements to be part of an investigation because sometimes an unproven hunch or bias not yet supported by evidence turns out to be true. But Civicsmith only grades it as true when the evidence supports it through solid reasoning.
+
+So the rules that follow should not be read as "the machine is fenced and the member is trusted". Both are fenced, by different things:
+
+| Party | Its part | What it may never do |
+|---|---|---|
+| The machine | Looks, finds, proposes, prepares, points | Conclude, vouch, accept, attest |
+| The member | Asks the question, authors, concludes, stands behind | Make something true by saying so |
+| Evidence | What a conclusion must rest on: captured, with provenance, cited to the passage | It cannot be asserted into being; it is captured or it is absent |
+| Reasoning | How support is computed from evidence: derived, mechanical, the weakest leg governing | It is not a matter of anyone's opinion |
+
+The canon already carries this, in rules that bind members as much as machines:
+
+- **Strength is derived, never stated.** "Progress toward the condition is computed from the record, never reported by a member… No member act declares an objective met" (Investigation §2).
+- **Judgment has a limited object.** "Judgement applies to what a finding signifies and whether to act on it, never to what the facts are" (Investigation §1).
+- **A hunch is admitted and never counted.** "Hunches and hypothesis have a place in the system. But they're not treated as facts nor in any way influence findings" (Bob, K1467). A hunch presented as support is disqualifying (DEC-20), and "an unsupported claim is never relabelled as bias".
+- **Bias is declared so it can be weighed.** "The most dangerous bias is the denied one."
+- **The check is mechanical.** Only a check run against the written artifact produces conformance.
+- **The aim:** "make a supported case easy to build and an unsupported one hard to state."
+
+What a member's conclusion is, then: an authored act that someone stands behind. What grade it carries is not theirs to choose. The record computes it from the evidence the conclusion cites and the reasoning that connects them.
+
+### 3.1 The boundary between machine and member
 
 Bob's ruling of 3 August 2026 (DEC-24) made AI part of the system's definition and drew the line:
 
@@ -122,6 +148,7 @@ Two acts sit beside the roles. The assistant may **request a capture**, which th
 | Understanding is what a judgment is made from, and an AI may optionally provide the judgment | Members judge. The machine looks, finds, proposes, prepares and points | The AI helps assemble the understanding. The judgment is the member's |
 | Routing "removes the need" for lower modules to test for a machine caller | The distinction is structural and must stay visible in the record | Packages declare which of their ops look or propose and which are authored. The kernel enforces the class; packages do not test identity themselves |
 | I asked whether an AI's judgment may stand on its own | Ruled since DEC-24 | It may not |
+| After reading the canon I summarised it as "members judge" | There are four parties. A member's bias and narrative are fenced by evidence and reasoning, as the machine is fenced by the member | No caller of any class, member or machine, has an op that sets a grade or a strength. Both are computed |
 
 ## 5. Tensions between the principles and what is now proposed
 
