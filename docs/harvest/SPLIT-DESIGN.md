@@ -141,7 +141,7 @@ No id changes and no record is rewritten. A level 1 copy that was built to these
 2. **Do captured documents belong to the whole group?** By default, yes. A confidential project may keep what it files out of others' sight until publication, and confidential sources keep their own rules. So the corpus is one global scope in which each bundle records its project, and the caller's sight is applied on every read, as section 4.2 already provides. An earlier version of this answer said the old code's hiding would not be carried over; that was wrong.
 3. **Where do questions and findings live?** In meaning, with the rest of the global record, through to understanding.
 4. **"Commit, then projections" for the write path.** Favoured by Bob. Still to settle when `kernel/record` is designed: whether any write must stay atomic across scopes. I believe publication does not need it, because an edition pins what it rests on by hash.
-5. **One extra hop per call at level 2,** to the head and then to the owning scope. Open.
+5. **One extra hop per call at level 2,** to the head and then to the owning scope. Agreed by Bob, 17 December.
 
 ## 8. What is inferred, not read
 

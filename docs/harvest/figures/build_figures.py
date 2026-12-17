@@ -227,9 +227,10 @@ f.raw(f'<path d="M16 240 L944 240" stroke="{RULE}" stroke-width="1.5"/>')
 f.text(16, 272, 'Before the beta', 15, 'start', 700); f.text(138, 272, 'everything a group needs to reach a sound conclusion and act on it', 12, 'start', 400, GREY)
 f.box(16, 290, 456, 84, [('S2', 'h'), ('Organisations, norms, law, standards, policies, judgments, analysis', 'n'), ('26K lines  ·  needs S1', 's')], 'sub')
 f.box(488, 290, 456, 84, [('U', 'h'), ('Understanding: hypotheses, contradictions, re-evaluation, intent', 'n'), ('11K lines  ·  needs S1 and 5', 's')], 'slice')
-for x, tag, d, k, t in [(16, 'Assistant', 'looks and proposes, on every surface', '31K lines  ·  needs 6', 'slice'), (332, 'Action', 'plans, filings, escalation', '34K lines  ·  needs 6 and S2', 'slice'), (648, 'Distribution', 'installer, releases, fleet', '10K lines  ·  needs 6', 'edge')]:
-    f.box(x, 390, 296, 76, [(tag, 'b'), (d, 'n'), (k, 's')], t)
-f.text(16, 496, 'S2 and U can be built side by side once S1 has fixed the dimension contract. About 374K old source lines are drawn on before the beta; about 46K wait until after.', 12, 'start', 400, GREY)
+for x, tag, d, k, t in [(16, 'Assistant', 'looks and proposes', '31K lines  ·  needs 6', 'slice'), (252, 'Action', 'plans, filings, escalation', '34K lines  ·  needs 6, S2', 'slice'),
+                        (488, 'Case import', 'confirm and accept a case', '3K lines  ·  needs 6', 'slice'), (724, 'Distribution', 'installer, releases, fleet', '10K lines  ·  needs 6', 'edge')]:
+    f.box(x, 390, 220, 76, [(tag, 'b'), (d, 'n'), (k, 's')], t)
+f.text(16, 496, 'S2 and U can be built side by side once S1 has fixed the dimension contract. About 377K old source lines are drawn on before the beta; about 43K wait until after.', 12, 'start', 400, GREY)
 f.save()
 
 # ---------------------------------------------------------------- 9 work routing
@@ -299,9 +300,9 @@ f.text(20, 516, 'Level 1: all five scopes in one object.   Level 2: an object ea
 f.save()
 
 # ---------------------------------------------------------------- 8 modes
-MODES = [('LIFT', 'move nearly as is', 60625, 32), ('RESHAPE', 'keep the code, redraw the boundary', 146813, 52),
+MODES = [('LIFT', 'move nearly as is', 60625, 32), ('RESHAPE', 'keep the code, redraw the boundary', 149777, 54),
          ('REDESIGN', 'new contract, old code as reference', 66367, 18), ('REBUILD', 're-specify and build fresh', 32608, 9),
-         ('DEFER', 'after the first spine', 113487, 61), ('DROP', 'do not carry', 15603, 6)]
+         ('DEFER', 'not yet examined, or after the beta', 110523, 59), ('DROP', 'do not carry', 15603, 6)]
 f = Fig('fig-8-modes', 960, 330, 'Old source lines by harvest mode')
 bx, bw = 348, 424
 for v in (0, 50000, 100000, 150000):
