@@ -5,7 +5,9 @@ Written 17 December 2026, as a companion to `HARVEST-MAP.md`. It answers two que
 1. Can SQLite fully support what service levels 2 and 3 will need?
 2. If not, what are the tradeoffs of anticipating other engines in today's architecture?
 
-This is an assessment and a recommendation, not a decision. It rests on the old repository's own measurements and on Cloudflare's public documentation as found by search on 17 December 2026. Nothing here was benchmarked for this document. Section 7 lists what is unverified.
+**Status:** Bob accepted the starting position on 17 December 2026: the record stays in SQLite and scales by splitting across objects, with Iceberg or Parquet as additions for bulk data only. Questions 2 to 4 in section 8 remain open.
+
+This is an assessment and a recommendation. It rests on the old repository's own measurements and on Cloudflare's public documentation as found by search on 17 December 2026. Nothing here was benchmarked for this document. Section 7 lists what is unverified.
 
 ## 1. The answer in brief
 
@@ -151,7 +153,7 @@ These three are where a columnar store earns its place.
 
 ## 8. Questions for Bob
 
-1. Is "the record stays in SQLite; scale by splitting" acceptable as the starting position, with Iceberg and Parquet as additions for bulk data only?
+1. Is "the record stays in SQLite; scale by splitting" acceptable as the starting position, with Iceberg and Parquet as additions for bulk data only? **Accepted, 17 December.**
 2. Should level 2's cross-project questions (section 4's table) be settled before the kernel contracts, as recommended, or deferred until level 1 is built?
 3. Is a background search that answers in seconds to a minute acceptable for questions that span a whole large record?
 4. May a level 2 or 3 group's deployment depend on a Cloudflare product that a level 1 group does not use?

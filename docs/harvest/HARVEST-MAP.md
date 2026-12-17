@@ -309,7 +309,7 @@ Two smaller findings. `file-safety` imports `capture` to serve original bytes, w
 
 ### Storage and scale
 
-**Status of what follows** (Bob, 17 December): the October design reflects the storage element as it stood then. The re-architecture changes the workflow's structure, and storage, like every other element, is to be re-derived as that work proceeds. Whether SQLite can carry levels 2 and 3, and what role Iceberg or Parquet might have, is assessed in `STORAGE-ASSESSMENT.md`.
+**Status of what follows** (Bob, 17 December): the October design reflects the storage element as it stood then. The re-architecture changes the workflow's structure, and storage, like every other element, is to be re-derived as that work proceeds. Whether SQLite can carry levels 2 and 3, and what role Iceberg or Parquet might have, is assessed in `STORAGE-ASSESSMENT.md`. Bob accepted its starting position on 17 December: the record stays in SQLite and scales by splitting; Iceberg or Parquet are for bulk data only.
 
 The design work Bob referred to exists. It is not in `docs/architecture/`; it is in `build/rulings.md`, `build/plan/next.md` and a study at `build/plan/lane-performance/service-levels.html`.
 
@@ -683,31 +683,32 @@ Importers and imports count other modules, from the actual import statements. Si
 10. **Anthropic is one provider of the multi-AI design** (17 December).
 11. **Laws, standards, policies and judgments: a shared core with thin layers** (17 December).
 12. **Storage is re-derived with the architecture** (17 December). The October design is an input.
-13. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
+13. **Storage starting position** (17 December): the record stays in SQLite and scales by splitting across objects; Iceberg or Parquet are additions for bulk data only. See `STORAGE-ASSESSMENT.md`.
+14. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
 ### Leaning, not yet firm
 
-14. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
+15. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
 ### Settled by reading the old repository (17 December)
 
-15. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
-16. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
-17. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
-18. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
-19. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
+16. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
+17. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
+18. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
+19. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
+20. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
 
 ### Open
 
-20. **Storage engines for levels 2 and 3.** Assessed in `STORAGE-ASSESSMENT.md`; its recommendation is for Bob to accept or change.
-21. **One provider catalogue for AI and file safety.** Proposed above; not yet discussed.
-22. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each, on the full tradeoffs. Work to do, not a ruling to wait for.
-23. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
-24. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
-25. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard". I would use "norm"; Bob's call.
-26. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
-27. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
-28. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
+21. **Storage: three questions left** from `STORAGE-ASSESSMENT.md` section 8: whether level 2's cross-project questions are settled before the kernel contracts; whether a background search answering in seconds to a minute is acceptable; whether a level 2 or 3 deployment may depend on a Cloudflare product level 1 does not use.
+22. **One provider catalogue for AI and file safety.** Proposed above; not yet discussed.
+23. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each, on the full tradeoffs. Work to do, not a ruling to wait for.
+24. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
+25. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
+26. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard". I would use "norm"; Bob's call.
+27. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
+28. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
+29. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
 
 ## 7. What was examined, and what was not
 
