@@ -20,7 +20,7 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 
 **Fourth revision, 17 December, after Bob's notes on tables and on the assistant**
 
-- **Tables are private.** A package's tables are implementation detail and never part of its interface. The contract rule is tightened and its consequence for find and traverse is spelled out.
+- **Tables and interface width.** A package's tables are implementation detail by default. Exposing one widens the interface and must be justified and declared in the contract.
 - **The assistant is a package with four jobs**, not only a second client: a provider-neutral interface, a provider catalogue, the move between a member's own AI account and a project's or the group's, and the routing of work to a member or an AI.
 - A proposed eleventh kernel package, `kernel/work`, holds the routing contract so that lower packages never import the assistant. Figure 9 is added.
 
@@ -104,7 +104,7 @@ Two points here are mine and unconfirmed. First, the old tree has a layer it cal
 | Package | Owns | Drawn from |
 |---|---|---|
 | `kernel/grammar` | ids, canonical JSON, front matter, the one hash | `record-grammar` |
-| `kernel/store` | the database handle, migrations, transactions, id allocation, leases, history, purge; gives each package a private handle that sees only its own tables; offers no way to read another package's | `record-core` |
+| `kernel/store` | the database handle, migrations, transactions, id allocation, leases, history, purge; gives each package a handle that sees only its own tables, plus read access to tables another package has declared as exposed | `record-core` |
 | `kernel/record` | the bundle, the one write path, the check gate with a registration seam, and a change feed | `promotion` |
 | `kernel/authority` | members, capabilities, the fence, projects | `member-roster`, `membership`, `project-roster` |
 | `kernel/credentials` | sessions, passwords, signer keys | `credentials` |
@@ -115,7 +115,7 @@ Two points here are mine and unconfirmed. First, the old tree has a layer it cal
 | `kernel/scheduler` | one alarm, consumers register | `scheduler` |
 | `kernel/instance` | which group, which profiles | `instance-setup` |
 
-**Substrate.** One package per construct. Each owns its tables and its document kinds, derives its records from content with a citation and a grade, and publishes typed reads as functions. Its tables are private to it. `substrate/traverse` is the one read across all of them.
+**Substrate.** One package per construct. Each owns its tables and its document kinds, derives its records from content with a citation and a grade, and publishes typed reads as functions. Its tables are private unless it declares one exposed. `substrate/traverse` is the one read across all of them.
 
 | Bob's construct | Package | Old modules | Wave |
 |---|---|---|---|
@@ -158,19 +158,23 @@ Two things I have not verified: whether the old code holds regulator and agency 
 
 **Edges.** Words, the interface shell, the composition root, distribution. The assistant is a slice: it owns tables, ops and rules of its own, and the interface presents it. They import slices; nothing imports them.
 
-### Tables are private
+### Tables and the width of an interface
 
-Bob's rule (17 December): the tables a package uses are implementation detail. If anything outside the package touches them, they become part of its interface, which is to be avoided.
+Bob's rule (17 December, clarified the same day): the aim is narrow package interfaces. The tables a package uses are implementation detail by default. Exposing one outside the package is allowed, but it widens the interface, so each exposure must be justified. An earlier draft of this section read the rule as an absolute ban; that was my overstatement.
 
-So a contract may contain four things and nothing else: ops, functions over plain values, events on the change feed, and registrations. It never contains a table, a column name, a row shape or SQL. This is stricter than the earlier wording, which spoke of "published reads" without saying what form they take.
+What the rule asks of the architecture is that an exposed table is a decision, never an accident:
 
-Three consequences:
+- **Private by default.** `kernel/store` gives each package a handle that sees only its own tables.
+- **Exposure is declared in the contract.** The owning package names the table, the columns it promises to keep stable, and the reason. From then on those columns are interface: changing them is a contract change, reviewed like any other.
+- **Access follows the declaration.** The store grants another package read access only to what an owner has declared, and a build check fails SQL against anything undeclared. The 340 module-and-table pairs in the old tree are the same thing done without a declaration.
+- **Read-only unless argued otherwise.** I would let an exposed table be read by others and written only by its owner, so the one write path and its checks still hold. A case for shared writing would need its own justification.
 
-- **The store offers no shared query surface.** `kernel/store` gives each package a private handle. There is no view, no read-only grant and no escape hatch, and a build check fails any SQL that names a table the package did not create. A package can then change its schema, or its storage engine, without telling anyone.
-- **Whoever needs to query across packages keeps its own copy.** Find and traverse cannot join other packages' tables, and calling a function per hop would be slow. Each keeps a read model in tables of its own, fed by change-feed events and filled in by the owners' read functions. This is the old `retrieval` problem (22 foreign tables) solved by ownership instead of access.
-- **Tests follow the same line.** A package's tests may set up state only through its contract or its own test kit, never by writing rows into another package's tables.
+What counts as a justification is Bob's to set. The cases I would expect to pass are those where a function call per row cannot do the job: a join across many rows for find or traverse, or a bulk read for export. The usual alternatives remain, and each has its own cost: a read function (narrowest, slow for joins), or a consumer-owned read model fed by the change feed (no widening, but the data is held twice).
 
-The cost is duplication: a fact lives in its owner's tables and again in each read model that indexes it. I think that is the right trade. It is also what makes a second storage engine for large groups possible, since a read model can move to a different engine without its sources noticing.
+Two things follow whichever way a case is decided:
+
+- **Tests obey the same line.** A package's tests set up another package's state through its contract, never by writing its rows.
+- **Exposed tables bind the storage engine.** A table another package queries must stay in an engine both can reach. That is a cost to weigh when storage at scale is designed, and a reason to keep the list of exposures short.
 
 ### The assistant package
 
@@ -225,8 +229,8 @@ Capture and acquisition are two halves of one intake package, named in Bob's sen
 ### Rules I would hold from the first commit
 
 - A package's contract is one short file. Other packages and their sessions read the contract, never the source.
-- A contract holds ops, functions, events and registrations. Never a table, a column or SQL.
-- No package issues SQL against a table it does not own, and no package is given the means to. A check enforces it.
+- A contract holds ops, functions, events and registrations. It holds a table only where the exposure is justified, and then the exposed columns are declared in it.
+- No package issues SQL against a table it does not own unless the owner's contract declares that table exposed. A check enforces it.
 - Packages return codes; words are bound at the edge.
 - Central lists are assembled from registrations, never hand-written.
 - Every package is fully tested by its own tests, which run alone without booting the plane. Whole-product walks live in one end-to-end package at the top, and prove only that the parts are wired.
@@ -347,7 +351,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
 |---|---:|---:|---:|---:|---|---|---|---|
 | `member-roster` | 2,959 | 4,421 | 5 | 2 | REDESIGN | 1 | kernel/authority | One concept split three ways for size; design the authority contract once. |
-| `record-core` | 2,505 | 5,393 | 99 | 2 | REDESIGN | 1 | kernel/store | The centre of the hidden coupling: other modules issue SQL at its tables from 100 places. New store hands each package only its own tables; what others need, the owner offers as functions. |
+| `record-core` | 2,505 | 5,393 | 99 | 2 | REDESIGN | 1 | kernel/store | The centre of the hidden coupling: other modules issue SQL at its tables from 100 places. New store hands each package only its own tables; what others need, the owner offers as functions, or as a declared and justified exposed table. |
 | `membership` | 1,681 | 5,367 | 100 | 4 | REDESIGN | 1 | kernel/authority | 100 importers. See member-roster. |
 | `project-roster` | 1,726 | 3,639 | 15 | 5 | REDESIGN | 1 | kernel/authority | Projects as working groups; minimal first, votes and rescue later. |
 | `ai-accounts` | 2,215 | 3,847 | 13 | 4 | DEFER | assistant | slice/assistant | Comes with the assistant. |
@@ -556,7 +560,7 @@ Importers and imports count other modules, from the actual import statements. Si
 2. **Declared bias.** In the first spine, in wave 6 with publication.
 3. **File safety.** Crucial from the first beta member. Moved to wave 2 with the scanner, as part of the capture boundary.
 4. **One authority package.** Agreed.
-5. **Tables are private to their package** (17 December). Never part of an interface.
+5. **Narrow interfaces; tables private by default** (17 December). A table may be exposed outside its package where that is justified, and the exposure is then part of the interface.
 6. **The assistant package has four jobs** (17 December): a provider-neutral interface, a provider catalogue, account transition, and routing of work between a member and an AI.
 7. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
@@ -566,18 +570,20 @@ Importers and imports count other modules, from the actual import statements. Si
 
 ### Open
 
-9. **Where the routing contract lives.** Proposed here: in the kernel as `kernel/work`, with the assistant registering the AI route. Bob described the functions as the assistant package's. The behaviour is the same; the difference is which way the import points.
-10. **Provider neutrality and the provider catalogue in the old code.** Not found on a light look. To be read properly.
-11. **How traverse gets its speed.** Its own read model fed by the change feed, as proposed, or function calls per hop. To be measured on the first two constructs.
+9. **What justifies exposing a table,** and who approves it. Proposed: declared in the owner's contract with its reason, read-only to others.
 
-12. **Storage and scale.** Still the largest kernel decision. Bob says design discussion for small, mid-sized and enterprise use is recorded in canon documents. A search of `docs/architecture/` for Iceberg, sharding, multiple Durable Objects and enterprise scale found one relevant line: a community's structure "fits one Durable Object's SQLite (10 GB)" (`BIO_Capability_Ladders_v0_1.md`, line 378). A pointer to the document is needed. The substrate tier raises the stakes: traversal joins across constructs, so the store contract must make cross-construct reads cheap without letting one construct read another's tables.
-13. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
-14. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard", which now means something narrower. The Action layer's conformance work needs one word for the wider sense. I would use "norm"; Bob's call.
-15. **Regulator and agency judgments.** Whether the old code holds them, or only court decisions. To check when the judgments package's turn comes.
-16. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system, including membership, publication and the scheduler. Bob's notes use it for the substrate bodies. This map says "substrate construct" for the second sense; a settled name is needed before the specs are written.
-17. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
-18. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
-19. **The cross-table SQL count.** An estimate. Measure it with a parser before the store and construct contracts are fixed.
+10. **Where the routing contract lives.** Proposed here: in the kernel as `kernel/work`, with the assistant registering the AI route. Bob described the functions as the assistant package's. The behaviour is the same; the difference is which way the import points.
+11. **Provider neutrality and the provider catalogue in the old code.** Not found on a light look. To be read properly.
+12. **How traverse and find get their speed.** Three options: read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs, and the first real test of what justifies an exposure.
+
+13. **Storage and scale.** Still the largest kernel decision. Bob says design discussion for small, mid-sized and enterprise use is recorded in canon documents. A search of `docs/architecture/` for Iceberg, sharding, multiple Durable Objects and enterprise scale found one relevant line: a community's structure "fits one Durable Object's SQLite (10 GB)" (`BIO_Capability_Ladders_v0_1.md`, line 378). A pointer to the document is needed. The substrate tier raises the stakes: traversal joins across constructs, so the store contract must make cross-construct reads cheap without letting one construct read another's tables.
+14. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
+15. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard", which now means something narrower. The Action layer's conformance work needs one word for the wider sense. I would use "norm"; Bob's call.
+16. **Regulator and agency judgments.** Whether the old code holds them, or only court decisions. To check when the judgments package's turn comes.
+17. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system, including membership, publication and the scheduler. Bob's notes use it for the substrate bodies. This map says "substrate construct" for the second sense; a settled name is needed before the specs are written.
+18. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
+19. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
+20. **The cross-table SQL count.** An estimate. Measure it with a parser before the store and construct contracts are fixed.
 
 ## 7. What I did not examine
 
