@@ -124,10 +124,10 @@ f.save()
 
 # ---------------------------------------------------------------- 3 tiers
 f = Fig('fig-3-tiers', 960, 600, 'The five tiers: imports point down only')
-bands = [('edge', 'Edges', ['Nothing imports them'], ['words', 'interface', 'assistant', 'composition', 'journeys']),
-         ('slice', 'Slices', ['One capability each,', 'end to end'], ['intake', 'content', 'find', 'inquiry', 'bias', 'publication', 'public read', 'action']),
+bands = [('edge', 'Edges', ['Nothing imports them'], ['words', 'interface', 'composition', 'journeys']),
+         ('slice', 'Slices', ['One capability each,', 'end to end'], ['intake', 'content', 'find', 'inquiry', 'bias', 'publication', 'public read', 'action', 'assistant']),
          ('sub', 'Substrate', ['One package per construct;', 'traverse reads across all'], ['entities', 'ties', 'time', 'money', 'organisations', 'law', 'standards', 'policies', 'judgments', 'analysis', 'traverse']),
-         ('kernel', 'Kernel', ['Small contract packages'], ['grammar', 'store', 'record', 'authority', 'credentials', 'provenance', 'ops', 'construct', 'scheduler', 'instance']),
+         ('kernel', 'Kernel', ['Small contract packages'], ['grammar', 'store', 'record', 'authority', 'credentials', 'provenance', 'ops', 'work', 'construct', 'scheduler', 'instance']),
          ('found', 'Foundations', ['Pure: no storage,', 'no clock, no words'], ['formats', 'recognisers', 'civil time', 'signatures', 'jurisdictions', 'fleet workers'])]
 y = 20
 f.arrow([(40, 30), (40, 572)]); f.text(26, 300, 'may import: downward only', 12.5, 'middle', 400, GREY, rot=-90)
@@ -171,7 +171,7 @@ f.save()
 f = Fig('fig-5-two-clients', 960, 470, 'The interface and the assistant are two clients of the same ops')
 f.box(212, 24, 176, 44, [('A member', 'b')])
 f.box(80, 124, 200, 56, [('Interface', 'b'), ('complete without AI', 's')], 'edge')
-f.box(320, 124, 200, 56, [('Assistant', 'b'), ('optional, any provider', 's')], 'edge')
+f.box(320, 124, 200, 56, [('Assistant', 'b'), ('optional, any provider', 's')], 'slice')
 f.box(580, 124, 150, 56, [('A stranger', 'b'), ('through public read', 's')])
 f.box(770, 124, 150, 56, [('Scheduler', 'b'), ('the one alarm', 's')], 'kernel')
 f.arrow([(270, 68), (200, 122)]); f.text(206, 96, 'uses', 12, 'end', 400, GREY)
@@ -226,11 +226,36 @@ f.box(x1, 164, 944 - x1 - (960 - (x0 + 8 * w + 7 * g)) + 16, 44, [('7  ·  Inter
 f.raw(f'<path d="M16 240 L944 240" stroke="{RULE}" stroke-width="1.5"/>')
 f.text(16, 272, 'After the spine', 15, 'start', 700); f.text(134, 272, 'each named with what it needs first', 12, 'start', 400, GREY)
 after = [(16, 330, 'S2', ['Organisations, law, standards,', 'policies, judgments, analysis'], '26K lines · needs S1', 'sub'),
-         (364, 180, 'Assistant', ['the second client', 'of every op'], '31K lines · needs 6', 'edge'),
+         (364, 180, 'Assistant', ['the second client', 'of every op'], '31K lines · needs 6', 'slice'),
          (562, 180, 'Action', ['plans, filings,', 'escalation'], '34K lines · needs 6 and S2', 'slice'),
          (760, 184, 'Distribution', ['installer, releases,', 'fleet'], '10K lines · needs 6', 'edge')]
 for x, ww, tag, nm, k, t in after:
     f.box(x, 290, ww, 100, [(tag, 'h')] + [(n, 'n') for n in nm] + [(k, 's')], t)
+f.save()
+
+# ---------------------------------------------------------------- 9 work routing
+f = Fig('fig-9-work-routing', 960, 430, 'A package asks for work without knowing whether a member or an AI will do it')
+f.box(24, 96, 170, 84, [('Any package', 'b'), ('needs something done;', 's'), ('never learns who did it', 's')], 'slice')
+f.box(300, 86, 210, 104, [('kernel/work', 'h'), ('the request, the route,', 's'), ('the result', 's')], 'kernel')
+f.arrow([(194, 122), (298, 122)]); f.badge(246, 122, 1)
+f.arrow([(298, 156), (196, 156)], dash=True); f.badge(246, 156, 3)
+f.arrow([(510, 138), (560, 138)], head=False); f.badge(536, 138, 2)
+f.arrow([(560, 138), (560, 62), (618, 62)]); f.arrow([(560, 138), (560, 214), (618, 214)])
+f.box(620, 30, 170, 64, [('Feed and interface', 'b'), ('presented to a member', 's')], 'edge')
+f.box(620, 182, 170, 64, [('Assistant', 'b'), ('handed to an AI', 's')], 'slice')
+f.box(826, 30, 114, 64, [('A member', 'b')])
+f.box(826, 182, 114, 64, [('A provider', 'b'), ('any registered', 's')])
+f.arrow([(790, 62), (824, 62)]); f.arrow([(790, 214), (824, 214)])
+f.text(705, 116, 'always available', 12, 'middle', 400, GREY)
+f.text(705, 268, 'only if enabled, allowed for this kind', 12, 'middle', 400, GREY)
+f.text(705, 284, 'of work, and an account can pay', 12, 'middle', 400, GREY)
+f.panel(24, 222, 486, 184, 'How one request travels', '#fff')
+for i, (a, b) in enumerate([('A package asks for a kind of work', 'it names the work and the shape of the answer'),
+                            ('The router picks a route', 'a member, or an AI acting under a member'),
+                            ('The answer returns the same way either time', 'and the record labels it member work or machine work')]):
+    yy = 276 + i * 44; f.badge(48, yy, i + 1)
+    f.lines(68, yy, [(a, 'b'), (b, 's')], 'start')
+key(f, 620, 392, ['kernel', 'slice', 'edge'])
 f.save()
 
 # ---------------------------------------------------------------- 8 modes
