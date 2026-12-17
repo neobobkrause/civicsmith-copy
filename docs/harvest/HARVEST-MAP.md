@@ -58,7 +58,7 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 - **The assistant and action are in the beta.** Figure 7 is redrawn.
 - **Commits in the owning scope** are favoured for the write path.
 - **Measurement is disciplined:** justified, surgically scaled, and done only when the result is a unique and valued input to a material decision. The measurements proposed earlier are re-examined against that.
-- **A published case stands by itself,** on its evidence and reasoning; cases are imported read-only and each finding is confirmed by recreating it; a confidential source is graded as one. All three match the canon. Whether the declared lens appears in a published case is open, because Bob's statement and the canon differ (`PRINCIPLES.md` section 5).
+- **A published case stands by itself,** on its evidence and reasoning; cases are imported read-only and each finding is confirmed by recreating it; a confidential source is graded as one. All three match the canon. The declared lens is shown in a published case as a disclosure that nothing rests on, as the canon has it.
 - **Confidential projects and sources stand.** The record is global by default; confidentiality until publication is a project's or a source-holder's choice.
 - **"Dimension" replaces "substrate construct"** throughout these documents and figures, at Bob's word. The kernel package is `kernel/dimension`. Earlier revision notes above have been reworded to match. "Construct" now means only the canon's 17 major parts of the system.
 
@@ -782,24 +782,24 @@ Importers and imports count other modules, from the actual import statements. Si
 30. **A published case stands by itself,** like a scientific paper: all its supporting evidence and reasoning are in it (17 December; the canon's complete edition and case file).
 31. **Cases are imported read-only** and can be an evidentiary basis for further work; each finding is confirmed on import (17 December; the canon's "recreating is not endorsing").
 32. **Confidential sources and projects are supported until publication,** and existing decisions on them stand. A confidential source's grade in a published case cannot equal a named source's (17 December; DEC-102, DEC-112, DEC-119).
-33. **"Dimension"** is the word for what Bob's notes first called a construct: time, money, organisations, ties, laws, standards, policies, judgments and the like (17 December). "Construct" keeps the canon's sense, the 17 major parts of the system.
-34. **Standards and policies are dimensions of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
+33. **The declared bias is shown in a published case as a disclosure** (17 December; DEC-20, D-84 stand). Nothing in the case rests on it, and every hunch is cleared before publication.
+34. **"Dimension"** is the word for what Bob's notes first called a construct: time, money, organisations, ties, laws, standards, policies, judgments and the like (17 December). "Construct" keeps the canon's sense, the 17 major parts of the system.
+35. **Standards and policies are dimensions of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
 ### Leaning, not yet firm
 
-35. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
+36. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
 ### Settled by reading the old repository (17 December)
 
-36. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
-37. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
-38. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
-39. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
-40. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
+37. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
+38. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
+39. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
+40. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
+41. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
 
 ### Open
 
-41. **The declared lens in a published case.** Bob's statement of 17 December: bias is not an element of a published case. The canon, by Bob's earlier rulings, clears every hunch before publication, which matches, but stamps the declared bias manifest into the signed case and shows it to the reader (DEC-20, D-84), which does not. `PRINCIPLES.md` section 5 sets the two side by side.
 42. **Is case import in the beta?** `case-import` and `accepted-work` are still deferred until after it. Bob's account of imported cases as an evidentiary basis for further work suggests they may belong before it.
 43. **How wide a project's default focus is,** and how the step outside it is offered. To be tuned on real investigations.
 
