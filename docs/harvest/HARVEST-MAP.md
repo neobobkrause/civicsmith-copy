@@ -46,6 +46,11 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 - "Norm" is the word for anything conduct is measured against.
 - Storage: the SQLite starting position is accepted; background search and dependence on a Cloudflare product at levels 2 and 3 are both accepted.
 
+**Eighth revision, 17 December: the principles read, and the split designed**
+
+- **`PRINCIPLES.md`** states the founding principles and the ruled relationship between the machine and the member, from the canon and Bob's rulings. Bob pointed out that the map had been drawn without them. Three of the map's proposals contradicted them and are corrected: work routing, the assistant as a caller, and the description of who judges. Figures 5 and 9 are redrawn.
+- **`SPLIT-DESIGN.md`** is the design pass Bob asked for. Its main finding is that the record should be split by kind of data, into five scopes, and not per project as the October design had it.
+
 ## 1. What the measurements say
 
 The old tree is not a tangle. Its layering is real, and that is why a harvest is possible at all. What stops it scaling is four kinds of coupling the folder structure does not show.
@@ -123,7 +128,7 @@ The constructs (time, money, law and the rest) are the primary source substrate 
 | Cases | `slice/publication`, `slice/bias`, `slice/public-read` | 6 |
 | Actions | `slice/action` | action |
 
-**What "understanding" means** (Bob, 17 December). In a workflow made of both algorithms and AI, judgment is what comes of bringing perspective, evidence, reasoning, prior knowledge and experience together to reach a sound decision. Experienced professionals such as journalists, activists and lawyers provide it; so, optionally, does an AI. Civicsmith does not make the judgment. It assembles what a judgment is made from and creates the occasion for it. "Understanding" is Bob's word for that assembled substrate: data, reasoning, and experience in the form of hunches, leads, contradictions and the like.
+**What "understanding" means** (Bob, 17 December). Judgment is what comes of bringing perspective, evidence, reasoning, prior knowledge and experience together to reach a sound decision. Experienced people such as journalists, activists and lawyers provide it. Civicsmith does not make the judgment, and neither does an AI: by Bob's ruling the machine may do the looking and the member does the concluding (`PRINCIPLES.md` section 3). Civicsmith, with an optional AI in a supporting role, assembles what a judgment is made from and creates the occasion for a member to make it. "Understanding" is Bob's word for that assembled substrate: data, reasoning, and experience in the form of hunches, leads, contradictions and the like.
 
 So understanding is not one more tier of data above meaning. It is three things brought together for a person who is about to judge:
 
@@ -137,7 +142,7 @@ The earlier map mapped understanding to traversal and find and left the old tree
 
 Two consequences for the architecture:
 
-- **A judgment is a kind of work.** When the system reaches a point where a judgment is needed, it asks `kernel/work` (figure 9), and the request carries the understanding assembled for it. Whether a member or an AI answers is the router's business.
+- **A judgment is never routed.** The looking that prepares a judgment (finding, pursuing, extracting, checking) can be done by a member or by the assistant, through `kernel/work` (figure 9). The judgment itself is a member's authored act, always.
 - **The system proposes and never concludes.** Everything in the reasoning row is derived and labelled as derived; nothing in it is a finding until someone judges it. This is the canon's rule that the machine may find, pursue, extract and check, and never concludes.
 
 One point to confirm: the old `inquiry` module stands for Bob's "investigations".
@@ -162,7 +167,7 @@ One point to confirm: the old `inquiry` module stands for Bob's "investigations"
 | `kernel/provenance` | the register and receipts | `provenance` |
 | `kernel/ops` | how a package declares an act: which classes of caller may call it, its grade, its answer shape, its refusal codes; admission and dispatch | `op-declarations`, `op-capabilities`, `op-grades`, `admission`, `answer-envelope`, `store-door`, `store-request`, `control-plane` |
 | `kernel/construct` | what a substrate construct declares: its record and relationship kinds, how its records cite and grade, what it publishes for traversal and for find | `connection-grammar` |
-| `kernel/work` | how a package asks for a piece of work without knowing whether a member or an AI will do it; routes register here | new; the old tree has no router (`steps` records who did a step but does not choose) |
+| `kernel/work` | how a package asks for looking to be done (find, pursue, extract, check) by a member or by the assistant; an assistant's result is a proposal a member's act decides; authored acts are never routed | new; the old tree has no router (`steps` records who did a step but does not choose) |
 | `kernel/scheduler` | one alarm, consumers register | `scheduler` |
 | `kernel/instance` | which group, which profiles | `instance-setup` |
 
@@ -269,36 +274,40 @@ Three things from the reading that shape the new package:
 
 - **A second provider touches a known list of places:** an adapter behind the one seam, a provider field on four account tables, a neutral request and usage shape, a model and price table per provider, and the member-facing wording (194 lines of the word table name Claude or Anthropic). `ai-use`, `ai-runs`, the harness and the account-choice rule look reusable as they stand.
 - **There is a built precedent for the catalogue.** File safety already has a provider catalogue for outside tools, with an administrator's screen to choose and add one. The AI catalogue can take the same shape.
-- **The nearest thing to routing is `steps`,** which records a step as done by a member or by the system through one op. It records who did the work; it does not choose. The canon states the principle "with and without the assistant" as paired ops, not as a router. So routing is new design, and it removes the need for those 92 files to ask who is calling.
+- **The nearest thing to routing is `steps`,** which records a step as done by a member or by the system through one op. It records who did the work; it does not choose. The canon states the principle "with and without the assistant" as paired ops, not as a router. So routing is new design. It does not remove the distinction those 92 files test for: that distinction is ruled and must stay visible in the record. It moves the enforcement into the kernel, so packages declare which ops look or propose and which are authored, and do not test identity themselves.
 
 Anthropic is one provider of the multi-AI design (Bob, 17 December). The AI design lane's charter, which says it is excluded, is out of date on that point.
 
-**Where the routing contract lives** (agreed by Bob, 17 December: in the kernel). The contract sits one tier lower than the assistant. If a substrate or kernel package calls a function in the assistant package, it imports upward, and it stops working in a group that has no assistant. So the contract belongs in the kernel, as `kernel/work`:
+**Where the routing contract lives** (agreed by Bob, 17 December: in the kernel). The contract sits one tier lower than the assistant. If a substrate or kernel package called a function in the assistant package, it would import upward, and it would stop working in a group that has no assistant. So the contract is a kernel package, `kernel/work`.
 
-- A package declares a kind of work: what is asked, the shape of the answer, and which classes of actor may do it.
-- Routes register. The feed registers the member route and is always present. The assistant package registers the AI route when a group enables it.
-- The router picks a route for each request, using what the assistant package knows: whether AI is enabled, whether this kind of work is allowed to a machine, and whether an account can pay.
-- The answer comes back through the same op either way.
+**What may be routed, corrected against the canon.** An earlier draft had a member's answer and an AI's answer return "the same way either time". That contradicted the ruled boundary: a machine's output is a proposal and a member's is an authored act, and they are different kinds of thing (`PRINCIPLES.md` sections 3 and 4). The contract is therefore:
 
-The asking package stays ignorant of the route, as Bob requires. The record does not: the canon holds that machine work is labelled and graded as machine work, so `kernel/work` stamps each answer with who did it, and the asking package never has to.
+- A package declares a kind of **looking**: what is asked and the shape of what comes back. Only looking is routable: finding, pursuing, extracting, checking.
+- Routes register. The interface registers the member route and is always present. The assistant package registers its route when a group enables it.
+- The assistant's route is open only when a member's act has started the run, an account can pay, and the material is not kept from AI. A limit reached refuses; it never passes the work on.
+- What the assistant returns is a **proposal**: labelled as the assistant's, graded only as the record can earn, held apart from the record.
+- **A member's act decides.** The member takes the proposal as proposed, edits it, or writes their own, and the record keeps which.
+- Never routed, on any route: a conclusion, an authored reason, a determination, an attestation, a signature, publication, and the capture itself.
 
-**Figure 9. A package asks for work without knowing who will do it.**
+So the asking package receives a member's authored act either way, which is what Bob asked for: it need not know who did the looking. It can always tell a proposal from an act, which is what the canon requires.
 
-![A package asks kernel/work for a piece of work. The router sends it either to the feed and interface, where a member does it, or to the assistant, which hands it to a registered AI provider if AI is enabled, allowed for that kind of work, and an account can pay. The answer returns through the same op, labelled as member work or machine work.](figures/fig-9-work-routing.svg)
+**Figure 9. Looking may be done by a member or by the assistant; deciding is always a member's act.**
 
-Figures 5 and 9 are the two halves of Bob's duality. Figure 5 is inbound: a member or an AI calling ops. Figure 9 is outbound: the system needing something done by one or the other.
+![A package asks kernel/work for looking to be done: find, pursue, extract or check. One route is a member looking through the interface. The other is the assistant looking, in a run a member started, only if AI is enabled, an account can pay and the material is not kept from AI; its result is a proposal, labelled as the assistant's and held apart from the record. Both routes lead to a member's act, which decides: the member takes the proposal as proposed, edits it, or writes their own. The record takes only the member's authored act. A conclusion, a reason, a determination, an attestation, a signature and publication are never routed to the assistant.](figures/fig-9-work-routing.svg)
+
+Figures 5 and 9 are the two halves of Bob's duality. Figure 5 is inbound: who may call which ops. Figure 9 is outbound: the system needing something looked into.
 
 ### Two clients, one set of ops
 
 Bob's requirement: every capability is fully reachable through the interface without AI, and an enabled assistant, from any provider, is a click away throughout. The assistant is optional and central at once.
 
-This is a constraint on `kernel/ops` from the first contract, not a feature added later. An op declares which classes of caller may call it. The interface and the assistant call the same ops; neither has a private path. A group that never enables AI loses no capability, and a group that does gets no second architecture.
+This is a constraint on `kernel/ops` from the first contract, not a feature added later. There is one set of ops and no private path: the canon has the assistant work "through the owners' services, cited and graded like a member, never by a separate path". But the assistant is not a second member. It is a named non-member with a credential class of its own, which "has no member behind it and therefore holds no capabilities" and sees no more than its principal member. An op declares which classes of caller may call it, and the assistant's class reaches only ops that look or propose. A group that never enables AI loses no capability, and a group that does gets no second architecture.
 
-**Figure 5. The interface and the assistant are two clients of the same ops.**
+**Figure 5. One set of ops; the assistant is a narrower class of caller.**
 
-![A member uses the interface and may ask the assistant. The interface, the assistant, a stranger and the scheduler each reach kernel/ops as a class of caller; admission then dispatch lead to the same ops declared by slices and constructs.](figures/fig-5-two-clients.svg)
+![A member uses the interface and may ask the assistant. The interface, the assistant, a stranger and the scheduler each reach kernel/ops as a class of caller, the assistant's class being limited to looking and proposing; admission then dispatch lead to the same ops declared by slices and constructs.](figures/fig-5-two-clients.svg)
 
-The canon's limits on the machine (it may find, pursue, extract, check and request capture; it never touches the provenance chain, never attests, never concludes) become admission rules on the AI caller class, stated once.
+The canon's rules become admission rules on the assistant's caller class, stated once in the kernel and enforced by refusal, because "a skill is instructions; a fence is code": it holds no op that accepts; it never attests or ratifies, and an attested act is delivered only by a person's own signed-in session; it requests a capture and never performs one; it never travels on a member's token. `PRINCIPLES.md` section 3 has the full set.
 
 ### The capture boundary
 
@@ -334,6 +343,8 @@ Two smaller findings. `file-safety` imports `capture` to serve original bytes, w
 
 ### Storage and scale
 
+**The split is now designed on paper in `SPLIT-DESIGN.md`.** Its finding: the bulk of the record (captures, text, the meaning layer) is group-wide, so the October cut "per project" would move the small data and leave the large. It proposes five scopes by kind of data (head, corpus, meaning, project, published), with no transaction spanning two.
+
 **Status of what follows** (Bob, 17 December): the October design reflects the storage element as it stood then. The re-architecture changes the workflow's structure, and storage, like every other element, is to be re-derived as that work proceeds. Whether SQLite can carry levels 2 and 3, and what role Iceberg or Parquet might have, is assessed in `STORAGE-ASSESSMENT.md`. Bob accepted its starting position on 17 December: the record stays in SQLite and scales by splitting; Iceberg or Parquet are for bulk data only.
 
 The design work Bob referred to exists. It is not in `docs/architecture/`; it is in `build/rulings.md`, `build/plan/next.md` and a study at `build/plan/lane-performance/service-levels.html`.
@@ -360,7 +371,7 @@ The design work Bob referred to exists. It is not in `docs/architecture/`; it is
 
 **What this asks of the kernel.** Level 2 is the load-bearing case, and it bears directly on `kernel/store`:
 
-- The store contract cannot assume one database. A package's handle is scoped, at least by project, and the package must not be able to tell whether two projects share an object.
+- The store contract cannot assume one database. A package's handle is scoped, and the package must not be able to tell whether two scopes share an object.
 - Private tables make the split possible: a package whose tables no one else reads can be partitioned without anyone noticing. Each exposed table is a table that must be split in step with its readers, which is the concrete cost of an exposure.
 - Anything that spans projects (find across the whole record, the members' feed, authority) needs a home that is not a project's object, or a read model that gathers from several.
 - "Not all content is interpreted" belongs in the intake contract as a stated choice, not as an optimisation.
@@ -375,7 +386,8 @@ The design work Bob referred to exists. It is not in `docs/architecture/`; it is
 - Every package is fully tested by its own tests, which run alone without booting the plane. Whole-product walks live in one end-to-end package at the top, and prove only that the parts are wired.
 - Storage is reached through the store package's contract, never by a raw engine call. No package may assume the whole record is in one database.
 - Every capability is an op. The interface and the assistant are two clients of the same ops.
-- A package that needs work done asks `kernel/work`. It never imports the assistant and never learns which route was taken.
+- A package that needs looking done asks `kernel/work`. It never imports the assistant. Only looking is routed; the assistant's result is a proposal, and a member's act decides.
+- The machine may do the looking; the member does the concluding. No machine credential reaches an op that accepts, attests, ratifies or captures.
 - Every capture is kept as evidence at once and never altered. Nothing captured is read, searched, cited or published before it has a scan verdict.
 - A construct is added by writing a package that meets the construct contract. No kernel or traversal change.
 - A size budget per package, with the split made when it is reached.
@@ -697,7 +709,7 @@ Importers and imports count other modules, from the actual import statements. Si
 |---|---|---|
 | `docs/architecture/` canon | 25 files, 19K lines | The most valuable thing in the repo. Distil into one product brief plus one spec per construct, with ruling ids and amendment history removed. Keep the originals in the old repo. |
 | `build/requirements/<module>.md` | 179 files, 27K lines | Mine for behaviour when a module's turn comes. Do not carry: each line is tied to old boundaries and its own history. |
-| Bob's product rulings (`build/rulings-product/`, DEC series) | 9 subject files | Fold the ones still in force into the construct specs as plain statements. |
+| Bob's product rulings (`build/rulings-product/`, DEC series) | 9 subject files | Fold the ones still in force into the construct specs as plain statements. `PRINCIPLES.md` is a first digest of the founding ones; it does not replace reading them. |
 | `docs/development/ux-substrate/` and `words.json` | 133 files | Carry as design input to the interface edge. |
 | Old tests | 640K lines | An oracle, not cargo. Run the relevant ones against a lifted module once, then write fewer tests named for behaviour. The 425 files named for a tranche and the 62 that boot the whole plane do not carry. |
 | `build/rulings.md`, `build/plan/next.md`, and design lanes under `build/plan/` | part of about 12,000 files | Not all history. They hold live product decisions: the storage and scale rulings and service levels (`lane-performance`), the multi-AI design (`lane-ai-design`), and open items such as what happens when a record fills. Mine them for Bob's rulings on the product; leave the process records. |
@@ -727,30 +739,33 @@ Importers and imports count other modules, from the actual import statements. Si
 16. **"Norm"** is the word for anything conduct is measured against: a law, a standard, a policy or a judgment (17 December).
 17. **Understanding** is the combined substrate of data, reasoning and experience on which members, with an optional AI, make judgments (17 December).
 18. **Corpus export is in the first spine** (17 December).
-19. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
+19. **An AI's judgment may not stand on its own** (17 December, restating DEC-24). The machine may do the looking; the member does the concluding. `PRINCIPLES.md` holds the full set of rules.
+20. **The split is designed before the kernel contracts** (17 December). Done on paper in `SPLIT-DESIGN.md`.
+21. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
 ### Leaning, not yet firm
 
-20. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
+22. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
 ### Settled by reading the old repository (17 December)
 
-21. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
-22. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
-23. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
-24. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
-25. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
+23. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
+24. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
+25. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
+26. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
+27. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
 
 ### Open
 
-26. **When to design the split across projects.** Recommended: a short design pass before the kernel contracts, described in `STORAGE-ASSESSMENT.md` section 9. Awaiting Bob's answer.
-27. **Where the assistant, action and distribution sit relative to the beta.**
-28. **May an AI's judgment stand on its own,** or is it always a proposal a member adopts? The canon says the second. It sets the admission rule for the AI caller class.
+28. **The split design's five questions** (`SPLIT-DESIGN.md` section 7): the five scopes as the starting shape; whether a project can hide a captured document; where questions and findings live; "commit, then projections" for the write path; one extra hop per call.
+29. **Three tensions with the principles** (`PRINCIPLES.md` section 5), chiefly the capture gate against "no tool gates work".
 
-29. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each, on the full tradeoffs. Work to do, not a ruling to wait for.
-30. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
-31. **Which constructs come before inquiry.** Recommended: time and money, the rest between inquiry and the beta, with each remaining construct's contract checked on paper first. Section 3 sets out the tradeoffs.
-32. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
+30. **Where the assistant, action and distribution sit relative to the beta.**
+
+31. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each, on the full tradeoffs. Work to do, not a ruling to wait for.
+32. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
+33. **Which constructs come before inquiry.** Recommended: time and money, the rest between inquiry and the beta, with each remaining construct's contract checked on paper first. Section 3 sets out the tradeoffs.
+34. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
 
 ## 7. What was examined, and what was not
 

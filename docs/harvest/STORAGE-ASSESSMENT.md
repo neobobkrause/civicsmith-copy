@@ -5,7 +5,7 @@ Written 17 December 2026, as a companion to `HARVEST-MAP.md`. It answers two que
 1. Can SQLite fully support what service levels 2 and 3 will need?
 2. If not, what are the tradeoffs of anticipating other engines in today's architecture?
 
-**Status:** Bob accepted the starting position on 17 December 2026: the record stays in SQLite and scales by splitting across objects, with Iceberg or Parquet as additions for bulk data only. Questions 3 and 4 in section 8 were answered yes the same day. Question 2 has a recommendation in section 9 awaiting his answer.
+**Status:** Bob accepted the starting position on 17 December 2026: the record stays in SQLite and scales by splitting across objects, with Iceberg or Parquet as additions for bulk data only. Questions 3 and 4 in section 8 were answered yes the same day. Question 2 was answered the same day: design the split now. `SPLIT-DESIGN.md` is that design. It finds that the split should be by kind of data and not per project, so where this document says "one object per project" read "an object per scope".
 
 This is an assessment and a recommendation. It rests on the old repository's own measurements and on Cloudflare's public documentation as found by search on 17 December 2026. Nothing here was benchmarked for this document. Section 7 lists what is unverified.
 
