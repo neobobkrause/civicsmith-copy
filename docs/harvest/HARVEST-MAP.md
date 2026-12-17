@@ -24,6 +24,14 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 - **The assistant is a package with four jobs**, not only a second client: a provider-neutral interface, a provider catalogue, the move between a member's own AI account and a project's or the group's, and the routing of work to a member or an AI.
 - A proposed eleventh kernel package, `kernel/work`, holds the routing contract so that lower packages never import the assistant. Figure 9 is added.
 
+**Fifth revision, 17 December: five open calls investigated in the old code and documents**
+
+- **Cross-table SQL is measured**, not estimated. The headline holds, and nearly all of it is read-only and concentrated on a few kernel tables. Report and scripts are in `measurements/cross-table-sql/`.
+- **Storage and scale: the design exists.** Bob's October rulings set three service levels and a record split across objects. It was in `build/`, which the handoff had classed as history.
+- **File safety: the old code captures first and scans afterwards.** Figure 6 is redrawn to a receipt-first shape with a gate before use.
+- **Laws, standards, policies, judgments: the canon already rules them separate constructs**, and about four fifths of the `standards` module is one shared core. The packaging proposal changes accordingly.
+- **The assistant: only account transition is built.** Provider neutrality and the catalogue are designed in a plan folder; routing between a member and an AI does not exist.
+
 ## 1. What the measurements say
 
 The old tree is not a tangle. Its layering is real, and that is why a harvest is possible at all. What stops it scaling is four kinds of coupling the folder structure does not show.
@@ -40,19 +48,29 @@ The old tree is not a tangle. Its layering is real, and that is why a harvest is
 | Test files that spawn a child process | 102, in 40 modules |
 | Test lines owned by the last composition modules | `control-plane` 22,760 for 3,006 of source; `store-assembly` 11,793 for 3,780; `plane` 8,225 for 371 |
 | Runtime packages from npm | none; Node and Cloudflare built-ins only |
-| Tables in the one SQLite database | 624, owned by 86 modules |
-| Modules that issue SQL against a table another module owns | 77, across 340 module-and-table pairs |
-| Places that read `record-core`'s tables directly | 102 |
+| Tables in the one SQLite database | 619, owned by 87 modules (measured; 5 more in `stewards`' own database) |
+| Modules that issue SQL against a table another module owns | 76 of the 103 that issue any table SQL (measured) |
+| Module-and-foreign-table pairs | 351 read, 1 write (measured) |
+| Tables read from outside their owner | 59, owned by 27 modules; the other 560 are touched only by their owner |
+| Most-read foreign tables | `bundles` (record-core) by 66 modules; `register` (provenance) by 35; `content` by 21; `captured_locators` (provenance) by 19; `files` (record-core) by 18 |
 | Modules below the interface that import the interface's word list | 137 of 141 |
 | Modules imported by the test world (`store-assembly`) | 117 |
 | Median exports from a module's `index.mjs` | 23 (widest: `case-grammar`, 210) |
 | Median code a module transitively imports | about 116K lines, leaving the word list out |
 
-The cross-table count comes from pattern matching on SQL keywords, not a parser, so treat it as an estimate. It may overcount where a table has a common name such as `events` or `content`. The store contract and the substrate tier both lean on this number, so it should be measured properly before either is fixed.
+The cross-table figures were first an estimate from keyword matching. They are now measured by parsing every source file, extracting SQL, and reading table names only in table positions (`measurements/cross-table-sql/RESULT.md`). A check of 25 reported pairs against the code found 25 real. The measurement undercounts in one known way: 41 statements take their table name from a run-time registry, chiefly `record-core`'s purge engine and `corpus-export`'s pager, which reach every table declared to them.
+
+What the measurement adds to the estimate:
+
+- **It is almost all reading.** One foreign write exists, a one-time migration in `ai-runs`. The one write path is intact in the old code.
+- **It is concentrated.** Five tables owned by `record-core`, `provenance` and `content` account for most of it. These are the kernel's own records, and they are the first candidates for either read functions or declared exposures.
+- **Some modules are already clean.** `duties` reads no foreign table, and `explore` issues no SQL at all: it works entirely through the owners registered with it.
+- **The declared dependencies are incomplete.** 30 of the 243 module-to-owner edges are not in the accessing module's `uses` list.
+- **`record-core` already has the registration pattern.** Modules declare their tables to its purge engine (88 call sites) so it can remove rows without importing them.
 
 The four couplings:
 
-1. **The shared database.** Every module is handed the same SQLite handle. "Each module owns its tables" is a convention, and 77 modules break it. A module cannot be understood, tested or changed without knowing the tables of the modules it reads. The storage engine is also unabstracted: about 1,675 direct `sql.exec` calls in 168 source files.
+1. **The shared database.** Every module is handed the same SQLite handle. "Each module owns its tables" is a convention, and 76 modules break it, almost always by reading. A module cannot be understood, tested or changed without knowing the tables of the modules it reads. The storage engine is also unabstracted: about 1,675 direct `sql.exec` calls in 168 source files.
 2. **The word list at the bottom.** Refusals are localised where they are raised, so pure libraries such as the PDF reader import the interface's 34K-line word table. This one edge puts the interface underneath everything.
 3. **Central registries at the top.** The op table, the capability table, the act pre-flight, the feed producers, the answer envelope and the test world each import most of the product in order to enumerate it. Adding one capability means editing six central modules.
 4. **Tests that reach the whole product.** The source order is clean, so the circularity Bob describes is in the tests: early modules prove themselves by starting the built plane or a child process, which no import shows, and the composition modules at the end of the order hold tens of thousands of lines of tests for modules before them.
@@ -61,7 +79,7 @@ All four have the same cure: the dependency points the other way. A package decl
 
 **Figure 1. The four couplings today, and how each is turned round.** The numbers match the list above.
 
-![Two panels. Today: module tests boot the whole product, central registries import most of it, 77 modules query tables they do not own, and 137 of 141 import the interface word list. Target: a package is tested alone, reaches only its own tables through the store contract, registers with the kernel, and has words bound to its codes at the edge.](figures/fig-1-couplings.svg)
+![Two panels. Today: module tests boot the whole product, central registries import most of it, 76 modules query tables they do not own, and 137 of 141 import the interface word list. Target: a package is tested alone, reaches only its own tables through the store contract, registers with the kernel, and has words bound to its codes at the edge.](figures/fig-1-couplings.svg)
 
 ## 2. The target shape
 
@@ -111,7 +129,7 @@ Two points here are mine and unconfirmed. First, the old tree has a layer it cal
 | `kernel/provenance` | the register and receipts | `provenance` |
 | `kernel/ops` | how a package declares an act: which classes of caller may call it, its grade, its answer shape, its refusal codes; admission and dispatch | `op-declarations`, `op-capabilities`, `op-grades`, `admission`, `answer-envelope`, `store-door`, `store-request`, `control-plane` |
 | `kernel/construct` | what a substrate construct declares: its record and relationship kinds, how its records cite and grade, what it publishes for traversal and for find | `connection-grammar` |
-| `kernel/work` | how a package asks for a piece of work without knowing whether a member or an AI will do it; routes register here | new; nothing in the old tree was found doing this |
+| `kernel/work` | how a package asks for a piece of work without knowing whether a member or an AI will do it; routes register here | new; the old tree has no router (`steps` records who did a step but does not choose) |
 | `kernel/scheduler` | one alarm, consumers register | `scheduler` |
 | `kernel/instance` | which group, which profiles | `instance-setup` |
 
@@ -124,8 +142,9 @@ Two points here are mine and unconfirmed. First, the old tree has a layer it cal
 | Time | `substrate/time` | `events`, `progressions`, `local-facts`; engine in `civil-time` | S1 |
 | Money | `substrate/money` | `money`, `money-checks`, `budget-doctypes` | S1 |
 | Organisational structures, roles, responsibilities, participants | `substrate/organisations` | `lines`, `people`, `roster-reader` | S2 |
+| (the shape all four share) | `substrate/norms` | about four fifths of `standards` | S2 |
 | Laws and regulations | `substrate/law` | `standards` (its statute, regulation and ordinance kinds), `law-relations`, `duties`; profiles in `jurisdictions` | S2 |
-| Standards | `substrate/standards` | none of its own; `standards` holds a code only as a kind of legal instrument | S2 |
+| Standards | `substrate/standards` | `standards` (its `standard` kind: editions, adoption by a body, access), and the `incorporates` relation in `law-relations` | S2 |
 | Policies | `substrate/policies` | `standards` (its "adopted policy" and "public commitment" kinds) | S2 |
 | Court, regulator and agency judgments | `substrate/judgments` | `standards` (its "court decision or order" kind), `court-citations`, `court-doctypes`, and the treatment links in `law-relations` | S2 |
 | (analysis, named by the canon's capability ladders) | `substrate/analysis` | `calculations`, `workbooks`, `calc-grammar`, `sheet-worker` | S2 |
@@ -144,9 +163,22 @@ The old tree has one module for all of this, `standards`, and uses "standard" fo
 | Standards | a law adopts or incorporates the code, or a contract or the administration itself commits to it | a failure to meet the code, unlawful only where a law adopted it |
 | Policies | the administration gave its word | a broken promise, not an unlawful act |
 
-A case must say which of these it is alleging, so the four are separate packages with separate record kinds. They do share one mechanical shape: an issuer, a citation, a period in force, and the question "what was in force on this date". I would put that shape in a small pure library in foundations, so the four packages share code without sharing tables. The link by which a law adopts a standard is a relationship between two constructs, which the old `law-relations` module already records as an incorporation.
+**What the old code and canon hold** (read 17 December; evidence in section 7's sources):
 
-Two things I have not verified: whether the old code holds regulator and agency determinations at all, or only court decisions; and how much of `standards` is the shared shape and how much is kind-specific.
+- **The canon already rules this.** The Capability Ladders hold policies and standards as constructs apart from law and courts (its section 6C), kept in one `standards` module for convenience. Bob's four constructs match the canon; the code never split them.
+- **Technical standards are built.** There is a seventh kind, `standard`, with designation and edition, adoption by a body (by reference, voluntary, by accreditation) and an `incorporates` relation from a law to a code. The canon's examples include building and fire codes.
+- **Binding is computed, never stored.** `bindsAt` answers, for a body on a date, `binds`, `benchmark` or `undetermined`, by following adoptions, incorporations and impositions. `conformance` already refuses to call a departure from a non-binding standard a violation; it reads "below the benchmark".
+- **A policy binds the body that issued it.** So my table's last row needs care: a body departing from its own policy can be found noncompliant with that policy, which is still not the same as acting unlawfully.
+- **Regulator and agency judgments are not held.** Only court decisions are, with their links and treatments in `law-relations`. Regulators appear as forums of proceedings, never as the source of a judgment. This is new work.
+- **Most of the module is one shared shape.** By an estimate from function ranges, 80 to 85% of `standards` is common to every kind: identity, citation, issuer, period, what was in force on a date, per-provision force, proposals and adoption, `bindsAt`. Its 27 consumers almost always ask "read, in force, binds" without regard to kind.
+
+**What that does to the packaging.** I had proposed four packages over a small pure library. The evidence does not support "small", and the shared part owns tables, so it cannot be a pure library. The proposal is now:
+
+- One package, `substrate/norms`, owns the shared shape and its storage, and answers the kind-blind questions the 27 consumers ask.
+- Four thin packages, `law`, `standards`, `policies` and `judgments`, each register their kinds with it and own what is particular to them: amendment and codification for law; editions, adoption and access for standards; mandatory and discretionary force, sight and release for policies; links, treatments and standing for judgments, plus the new regulator and agency work.
+- To a member and in a case these are four constructs. To the code that measures conduct they are one interface.
+
+The cross-construct links (`incorporates`, a court's `requires`, a policy that `implements` a law) and `bindsAt`, which walks all of them, are the reason the core must be shared.
 
 **The seed of this tier.** The old tree already holds it. `connection-grammar` is a registry where each owner of a relationship kind registers, and `explore` is "the one read across every owner of a relationship", each hop cited and graded, the weakest hop governing. That is Bob's traversal, built once. The construct contract widens that registration from relationship kinds to everything a construct declares.
 
@@ -180,6 +212,8 @@ The justification is ordinary engineering judgement (Bob, 17 December), weighed 
 
 The cases I would expect to pass are those where a function call per row cannot do the job: a join across many rows for find or traverse, or a bulk read for export. The usual alternatives remain, and each has its own cost: a read function (narrowest, slow for joins), or a consumer-owned read model fed by the change feed (no widening, but the data is held twice).
 
+The measurement gives the first cases to decide. `bundles`, `register`, `content`, `captured_locators` and `files` are each read directly by 18 to 66 modules. For each, the choice is a read function or a declared exposure, on the four grounds above. `corpus-export` reads eleven foreign tables through a generic pager; a bulk read for export is a case I would expect to pass.
+
 Two things follow whichever way a case is decided:
 
 - **Tests obey the same line.** A package's tests set up another package's state through its contract, never by writing its rows.
@@ -189,14 +223,20 @@ Two things follow whichever way a case is decided:
 
 Bob's description (17 December) gives the assistant package four jobs:
 
-| Job | What it offers | In the old code |
+| Job | What it offers | In the old code (read 17 December) |
 |---|---|---|
-| A provider-neutral interface | The rest of the system asks for a model turn or a run and never names a provider | Not neutral. `agent-model` and `ai-accounts` both state that Claude is today's only provider |
-| A provider catalogue | Ops the interface uses to let administrators and members choose from known providers and add to the list | Not found. I saw no provider list in the stated purposes or in a search of the three most likely modules |
-| Account transition | The move from a member's own AI account to one a project or the group provides, and which account pays for an act | Built. `ai-accounts` holds a member's own, a project's and the group's accounts and chooses the one an act uses; `ai-use` holds spend and limits |
-| Routing | Functions other packages use so that an operation is presented to a member or handed to an AI, without the asking package knowing which | Not found as a general mechanism. `affordances` says which acts exist for a caller, and `queue` and `tasks` present work to members, but I saw nothing that chooses between a member and an AI |
+| A provider-neutral interface | The rest of the system asks for a model turn or a run and never names a provider | Partly built. Every model turn goes through one seam, `modelCall` and `converse` in `agent-model`, with three callers. The seam is Anthropic-shaped: the request is a Messages API body, and no provider field exists in any table |
+| A provider catalogue | Ops the interface uses to let administrators and members choose from known providers and add to the list | Designed, not built. `build/plan/lane-ai-design/` records Bob's ruling for several AIs chosen by team, project and member, and requirements for "one adapter and one catalogue entry". Marked provisionally agreed; boundary design not started |
+| Account transition | The move from a member's own AI account to one a project or the group provides, and which account pays for an act | Built, for Anthropic. `ai-accounts` picks the first account that is held and on, in the order project, member's own, group. There is no migrate act: the order does the moving |
+| Routing | Functions other packages use so that an operation is presented to a member or handed to an AI, without the asking package knowing which | Absent. The old model is the reverse: lower modules know. 92 source files import the test for a machine identity, and machine work arrives through separate proposal ops |
 
-This is from the modules' stated purposes and one search, not a reading of the code. Bob expects much of this design to be in the code already, so the two "not found" rows need a proper look before they are relied on.
+Three things from the reading that shape the new package:
+
+- **A second provider touches a known list of places:** an adapter behind the one seam, a provider field on four account tables, a neutral request and usage shape, a model and price table per provider, and the member-facing wording (194 lines of the word table name Claude or Anthropic). `ai-use`, `ai-runs`, the harness and the account-choice rule look reusable as they stand.
+- **There is a built precedent for the catalogue.** File safety already has a provider catalogue for outside tools, with an administrator's screen to choose and add one. The AI catalogue can take the same shape.
+- **The nearest thing to routing is `steps`,** which records a step as done by a member or by the system through one op. It records who did the work; it does not choose. The canon states the principle "with and without the assistant" as paired ops, not as a router. So routing is new design, and it removes the need for those 92 files to ask who is calling.
+
+One conflict needs Bob's word: the AI design lane's charter says Anthropic is excluded from the supported list, and the later product-rulings summary says Anthropic is one provider of the multi-AI design.
 
 **Where the routing contract lives.** I agree with the aim and would place the contract one tier lower than the assistant. If a substrate or kernel package calls a function in the assistant package, it imports upward, and it stops working in a group that has no assistant. So the contract belongs in the kernel, as `kernel/work`:
 
@@ -231,9 +271,58 @@ Bob's threat model: Civicsmith's work threatens finances, ambitions and standing
 
 Capture and acquisition are two halves of one intake package, named in Bob's sense. Capture is the evidentiary transfer of a document into the store. Acquisition is parsing what a captured document contains. The old code uses the names differently: its `capture` and `acquisition` are both the transfer side, and its parsing is `reading-pipeline` and `extraction`.
 
-**Figure 6. The intake package: one way in, and nothing unscanned enters the record.** This is the target shape; I have not yet read how the old `file-safety` module sequences these steps.
+**What the old code does** (read 17 December):
 
-![A source feeds capture: bytes are held outside the record, scanned by file safety, and only on passing are hashed, stored and receipted into the provenance register. A failed scan is refused with its reason recorded. Acquisition then reads the document into graded readings, which become content.](figures/fig-6-intake.svg)
+- **It captures first and scans afterwards.** Bytes are hashed, stored and receipted at once. File safety listens for the receipt and queues a scan, which the scheduler runs later. A document is in the record before it is scanned.
+- **A verdict gates only the opening of the original.** A threat found puts a hold on opening or downloading the bytes; a safe view (an image-only copy) stays available. Reading, search, promotion and publication are not gated. The requirement says a threat found "does not yet" take a file out of reading or search, so this was a known gap.
+- **Evidence is never altered.** No scan deletes or changes captured bytes. The Intake Doctrine's stance is "discovery-then-action, not pre-screening": admission requires provenance, never relevance, and the only removal is a named member's expunging of material that may not lawfully be held.
+- **Uploads are trusted less than fetches.** Only a file this instance fetched itself can be graded low. An upload, or a public submission a member pulls in, always opens in safe view first.
+- **The scanner is ClamAV** in an isolated container with no internet access, plus the system's own structure check for macros, embedded files, external targets and encryption. Outside services are opt-in, and those that share samples are refused.
+
+**The shape proposed.** An earlier draft of this section put the scan before the receipt and refused anything that failed. That is wrong for this product on two counts: a malicious file sent to a group is itself evidence and would never be kept, and a scanner outage would stop all intake. The old order is right about evidence and wrong about use. So:
+
+- Capture keeps the old order: hash, store, receipt, at once and unconditionally.
+- A gate is added after capture. Nothing is read, searched, cited or published until it has a scan verdict.
+- A threat found, or no verdict, leaves the bytes held as evidence and out of use. The original opens only in safe view, as now.
+
+This closes the gap the old requirements name without discarding evidence. Its cost is latency between capture and first use, and a rule is needed for what happens when the scanner is down: I would hold, and say so plainly to the member. Both are Bob's to weigh.
+
+**Figure 6. The intake package: kept as evidence at once, used only after a verdict.**
+
+![A source feeds capture, which hashes and stores the bytes and writes a receipt to the provenance register at once. The receipt queues a file safety scan. Only a clear verdict releases the document across a gate to acquisition, where it is read into graded readings and comes into use as content, in search and in cases. A threat found, or no verdict, leaves the bytes held as evidence and out of use. No scan ever deletes anything.](figures/fig-6-intake.svg)
+
+Two smaller findings. `file-safety` imports `capture` to serve original bytes, which inverts the layering and goes away when both are one package. And `doc-clean`, the metadata stripper, is not part of intake: its only caller makes a cleaned copy when a member's file travels out in a case.
+
+### Storage and scale
+
+The design work Bob referred to exists. It is not in `docs/architecture/`; it is in `build/rulings.md`, `build/plan/next.md` and a study at `build/plan/lane-performance/service-levels.html`.
+
+**Bob's rulings of 22 and 23 October 2026:**
+
+- One Durable Object per team now, with a measured storage gauge and stated warnings.
+- For the beta, after a capacity study: the record split across objects, with bulk tables in R2.
+- Three service levels:
+
+| Level | For | Shape |
+|---|---|---|
+| 1 Team | a team on Workers Paid | one object |
+| 2 Organization | a larger body | the record split per project, bulk text in file storage; about 10 GB of database per project, hundreds of GB in total |
+| 3 Coalition or institution | Enterprise | Level 2, with very busy tables split further and reads cached |
+
+- Every document is held whole and searchable, but not all content is interpreted.
+- The realistic size of a record depends on four things Bob named: the team's Cloudflare plan and budget, its willingness to pare the record, the search latency it tolerates when searches run in the background, and the platform's real limits.
+- Moving from Level 1 to Level 2 must be an upgrade step a copy runs on its own data.
+
+**Numbers already measured:** 10 GB per object; a test team's record is 416 MB for 496 documents; the database runs at about 19% of captured bytes, so one object fills at roughly 8,000 to 12,000 documents; about 30 calls per second per object, or 15 to 25 members working at once. A development note adds that nothing is ever evicted, because evicting a capture would break the citations that rest on it.
+
+**Not found anywhere:** Iceberg, Parquet, R2 SQL, R2 Data Catalog or any second engine beyond "bulk tables in R2". If Iceberg was discussed, it was not written down in this repository.
+
+**What this asks of the kernel.** Level 2 is the load-bearing case, and it bears directly on `kernel/store`:
+
+- The store contract cannot assume one database. A package's handle is scoped, at least by project, and the package must not be able to tell whether two projects share an object.
+- Private tables make the split possible: a package whose tables no one else reads can be partitioned without anyone noticing. Each exposed table is a table that must be split in step with its readers, which is the concrete cost of an exposure.
+- Anything that spans projects (find across the whole record, the members' feed, authority) needs a home that is not a project's object, or a read model that gathers from several.
+- "Not all content is interpreted" belongs in the intake contract as a stated choice, not as an optimisation.
 
 ### Rules I would hold from the first commit
 
@@ -243,10 +332,10 @@ Capture and acquisition are two halves of one intake package, named in Bob's sen
 - Packages return codes; words are bound at the edge.
 - Central lists are assembled from registrations, never hand-written.
 - Every package is fully tested by its own tests, which run alone without booting the plane. Whole-product walks live in one end-to-end package at the top, and prove only that the parts are wired.
-- Storage is reached through the store package's contract, never by a raw engine call, so the engine can change with scale.
+- Storage is reached through the store package's contract, never by a raw engine call. No package may assume the whole record is in one database.
 - Every capability is an op. The interface and the assistant are two clients of the same ops.
 - A package that needs work done asks `kernel/work`. It never imports the assistant and never learns which route was taken.
-- Nothing enters the record except through capture, and nothing passes capture unscanned.
+- Every capture is kept as evidence at once and never altered. Nothing captured is read, searched, cited or published before it has a scan verdict.
 - A construct is added by writing a package that meets the construct contract. No kernel or traversal change.
 - A size budget per package, with the split made when it is reached.
 
@@ -360,10 +449,10 @@ Importers and imports count other modules, from the actual import statements. Si
 | Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
 |---|---:|---:|---:|---:|---|---|---|---|
 | `member-roster` | 2,959 | 4,421 | 5 | 2 | REDESIGN | 1 | kernel/authority | One concept split three ways for size; design the authority contract once. |
-| `record-core` | 2,505 | 5,393 | 99 | 2 | REDESIGN | 1 | kernel/store | The centre of the hidden coupling: other modules issue SQL at its tables from 100 places. New store hands each package only its own tables; what others need, the owner offers as functions, or as a declared and justified exposed table. |
+| `record-core` | 2,505 | 5,393 | 99 | 2 | REDESIGN | 1 | kernel/store | The centre of the hidden coupling: `bundles` is read directly by 66 other modules and `files` by 18. New store hands each package only its own tables; what others need, the owner offers as functions, or as a declared and justified exposed table. Its purge engine already takes table registrations. |
 | `membership` | 1,681 | 5,367 | 100 | 4 | REDESIGN | 1 | kernel/authority | 100 importers. See member-roster. |
 | `project-roster` | 1,726 | 3,639 | 15 | 5 | REDESIGN | 1 | kernel/authority | Projects as working groups; minimal first, votes and rescue later. |
-| `ai-accounts` | 2,215 | 3,847 | 13 | 4 | DEFER | assistant | slice/assistant | Comes with the assistant. |
+| `ai-accounts` | 2,215 | 3,847 | 13 | 4 | DEFER | assistant | slice/assistant | Built for Anthropic only: picks the paying account in the order project, member's own, group. Needs a provider field. |
 | `credentials` | 2,799 | 5,171 | 17 | 5 | RESHAPE | 1 | kernel/credentials | Sessions, passwords, signer keys now; AI credentials and security tally later. |
 | `promotion` | 4,000 | 5,248 | 48 | 6 | REDESIGN | 1 | kernel/record | The one write path and the check gate. Keep the rule, add a registration seam so slices contribute checks without the kernel importing them. |
 
@@ -372,14 +461,14 @@ Importers and imports count other modules, from the actual import statements. Si
 | Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
 |---|---:|---:|---:|---:|---|---|---|---|
 | `host-governor` | 464 | 1,351 | 9 | 1 | LIFT | 2 | intake/capture | Small, self-contained pacing. |
-| `provenance` | 3,385 | 5,835 | 43 | 7 | RESHAPE | 1 | kernel/provenance | Trust root: register and receipts. Its tables are read directly from 55 places; publish reads instead. |
+| `provenance` | 3,385 | 5,835 | 43 | 7 | RESHAPE | 1 | kernel/provenance | Trust root: register and receipts. `register` is read directly by 35 other modules and `captured_locators` by 19; decide function or declared exposure. |
 | `attestation` | 603 | 1,122 | 9 | 6 | RESHAPE | 2 | intake/capture | Timestamps and co-archive. |
 | `provenance-routes` | 1,233 | 1,510 | 3 | 6 | DEFER | later | intake/capture | Route reconstruction and assessment. |
 | `capture-sources` | 2,909 | 3,445 | 7 | 5 | RESHAPE | 2 | intake/capture | Start with direct fetch and upload; Drive, archive and rendered pages follow. |
 | `acquisition` | 4,485 | 10,031 | 13 | 17 | REBUILD | 2 | intake/capture | In the old code this is the fetch act (fetch, hash, store, receipt), not parsing. Rebuild with `capture` as the evidentiary-transfer half of the intake package. |
 | `capture` | 5,027 | 10,597 | 23 | 13 | REBUILD | 2 | intake/capture | See acquisition. 24 tables. |
 | `doorbell` | 1,206 | 2,509 | 7 | 6 | DEFER | later | intake/capture | Public intake without an account. |
-| `file-safety` | 3,411 | 4,925 | 3 | 14 | RESHAPE | 2 | intake/capture | Part of the capture boundary by Bob's decision (16 Dec): nothing enters the record unscanned, from the first beta member. 14 imports to narrow. |
+| `file-safety` | 3,411 | 4,925 | 3 | 14 | RESHAPE | 2 | intake/capture | Part of the capture boundary by Bob's decision (16 Dec). Old code scans after the receipt and gates only opening the original; the new gate covers reading, search and publication. Imports `capture`, which inverts the layering. |
 | `sources` | 1,095 | 1,847 | 8 | 6 | DEFER | later | intake/capture | Source disclosure history. |
 
 ### Old layer 4: Content
@@ -388,7 +477,7 @@ Importers and imports count other modules, from the actual import statements. Si
 |---|---:|---:|---:|---:|---|---|---|---|
 | `calibration` | 1,048 | 1,098 | 4 | 4 | DEFER | later | intake/acquisition | Engine fidelity measurements. |
 | `reading-pipeline` | 4,546 | 12,085 | 2 | 9 | RESHAPE | 3 | intake/acquisition | The tier ladder: the parsing half of the intake package (Bob's "acquisition"). 88 exports; publish the ladder, hide the rest. |
-| `extraction` | 4,989 | 10,623 | 22 | 15 | RESHAPE | 3 | intake/acquisition | Stores readings. Its tables are read directly from 27 places. |
+| `extraction` | 4,989 | 10,623 | 22 | 15 | RESHAPE | 3 | intake/acquisition | Stores readings. `readings` is read directly by 12 other modules. |
 | `content` | 3,988 | 5,313 | 29 | 11 | RESHAPE | 3 | slice/content | The unit everything cites. Small sharp contract: extent grammar and content address. |
 
 ### Old layer 5: Meaning, bias and retrieval
@@ -402,13 +491,13 @@ Importers and imports count other modules, from the actual import statements. Si
 | `connections` | 3,081 | 4,173 | 19 | 12 | RESHAPE | 4 | substrate/ties | Member-recorded connections between records. Needed early because strength rests on the weakest connection. |
 | `observation-log` | 3,128 | 2,352 | 17 | 7 | RESHAPE | 4 | slice/find | Recording that a look found nothing is core doctrine; keep it in the first spine. |
 | `law-relations` | 933 | 1,140 | 2 | 4 | RESHAPE | S2 | substrate/law | How one instrument bears on another: amendment, repeal, incorporation, and later decisions' treatment of a decision. Incorporation is how a standard such as a building code comes to bind. |
-| `standards` | 3,623 | 4,021 | 19 | 17 | REDESIGN | S2 | substrate/law, standards, policies, judgments | Its "standard" means anything an act is measured against: statutes, regulations, ordinances, court decisions and orders, adopted policies, public commitments. Bob (17 Dec) holds laws, standards, policies and judgments as four constructs, so this module splits four ways; the contract is designed fresh. |
+| `standards` | 3,623 | 4,021 | 19 | 17 | REDESIGN | S2 | substrate/norms, law, standards, policies, judgments | Seven kinds in one table. About four fifths is a shape all kinds share, which becomes `substrate/norms`; the rest divides among law, standards, policies and judgments. Technical standards (editions, adoption, `bindsAt`) are already built. |
 | `progressions` | 2,248 | 2,753 | 11 | 14 | RESHAPE | S1 | substrate/time | Declared flows and the stages real documents thread through; missing and overdue stages derived on read. |
 | `money` | 1,643 | 2,191 | 15 | 13 | RESHAPE | S1 | substrate/money | Money facts with their axes; refuses sums across axes. The table-heavy construct that proves the contract beside time. |
 | `money-checks` | 1,026 | 1,336 | 4 | 8 | RESHAPE | S1 | substrate/money | Checks that raise questions, never verdicts. |
-| `duties` | 2,224 | 2,479 | 13 | 18 | RESHAPE | S2 | substrate/law | Obligations, prohibitions and powers: who owes what, to whom, by when, under which authority. |
+| `duties` | 2,224 | 2,479 | 13 | 18 | RESHAPE | S2 | substrate/law | Obligations, prohibitions and powers: who owes what, to whom, by when, under which authority. Reads no foreign table. |
 | `people` | 2,320 | 2,605 | 9 | 15 | RESHAPE | S2 | substrate/organisations | The people the record is about; never concludes about a person. |
-| `explore` | 1,156 | 1,731 | 2 | 7 | RESHAPE | S1 | substrate/traverse | The one read across every registered owner, each hop cited and graded, the weakest governing. This is the traversal Bob describes; it proves the construct contract. |
+| `explore` | 1,156 | 1,731 | 2 | 7 | RESHAPE | S1 | substrate/traverse | The one read across every registered owner, each hop cited and graded, the weakest governing. Issues no SQL at all: already built the way the construct contract asks. |
 | `bias` | 1,922 | 2,044 | 11 | 6 | RESHAPE | 6 | slice/bias | In the first spine by Bob's decision (16 Dec): undeclared bias is the danger, and a case should not publish without its declared lens. |
 | `query-language` | 3,028 | 2,124 | 3 | 7 | RESHAPE | 4 | slice/find | Grammar and compiler; pure once it stops reading other tables. |
 | `retrieval-browse` | 1,449 | 2,319 | 1 | 13 | DEFER | later | slice/find |  |
@@ -425,7 +514,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | `leg-earning` | 1,407 | 1,462 | 8 | 13 | RESHAPE | 5 | slice/inquiry | Rule engine. |
 | `inquiry` | 3,851 | 6,105 | 26 | 17 | REBUILD | 5 | slice/inquiry | The central working object. Rebuild on the new kernel with the old tests as oracle. |
 | `hypotheses` | 1,132 | 2,174 | 2 | 9 | DEFER | later | slice/inquiry |  |
-| `steps` | 1,715 | 1,514 | 9 | 11 | DEFER | later | slice/inquiry |  |
+| `steps` | 1,715 | 1,514 | 9 | 11 | DEFER | later | slice/inquiry | Records a step as done by a member or the system through one op: the nearest old thing to work routing. |
 | `citation` | 2,148 | 3,544 | 4 | 11 | REBUILD | 5 | slice/inquiry |  |
 | `basis-version-grammar` | 1,128 | 970 | 1 | 6 | RESHAPE | 5 | slice/inquiry |  |
 | `basis-versions` | 2,855 | 4,904 | 21 | 12 | REBUILD | 5 | slice/inquiry |  |
@@ -441,7 +530,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | `question-explorer` | 1,159 | 1,400 | 3 | 17 | DEFER | assistant | slice/assistant |  |
 | `answers` | 1,930 | 2,358 | 9 | 12 | DEFER | assistant | slice/assistant |  |
 | `agent-harness` | 1,875 | 898 | 1 | 3 | DEFER | assistant | fleet/agent | Pure control tables; lifts. |
-| `agent-model` | 1,023 | 1,604 | 2 | 1 | DEFER | assistant | fleet/agent | Lifts. |
+| `agent-model` | 1,023 | 1,604 | 2 | 1 | DEFER | assistant | fleet/agent | The one seam every model turn passes through, with three callers. Anthropic-shaped today; the provider adapter goes behind it. |
 | `agent-runner` | 1,160 | 2,609 | 0 | 2 | DEFER | assistant | fleet/agent | Already its own package. |
 | `agent-steps` | 1,700 | 3,087 | 1 | 6 | DEFER | assistant | fleet/agent |  |
 | `agent-worker` | 2,642 | 13,687 | 0 | 7 | DEFER | assistant | fleet/agent | Already its own package; 13.7K test lines for 2.6K of source. |
@@ -459,7 +548,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
 |---|---:|---:|---:|---:|---|---|---|---|
 | `case-grammar` | 3,185 | 4,907 | 14 | 4 | RESHAPE | 6 | slice/publication | 210 exports, the widest surface in the tree. Decide the contract first. |
-| `corpus-export` | 1,126 | 1,146 | 3 | 9 | DEFER | later | slice/publication | "A group that cannot leave can be held": small, and arguably first-spine. |
+| `corpus-export` | 1,126 | 1,146 | 3 | 9 | DEFER | later | slice/publication | "A group that cannot leave can be held": small, and arguably first-spine. Reads 11 foreign tables through a generic pager, a likely justified exposure. |
 | `case-carriage` | 1,756 | 3,715 | 7 | 13 | RESHAPE | 6 | slice/publication | Fold into publication. |
 | `case-tensions` | 980 | 1,090 | 9 | 10 | DEFER | later | slice/publication |  |
 | `publication` | 3,842 | 6,317 | 17 | 16 | REBUILD | 6 | slice/publication | The one irreversible act. Not in an import cycle: `publication/worker.mjs` sits in this folder but belongs to `public-read`, which is what made it look like one. Separate the folders. |
@@ -470,7 +559,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | `network-notices` | 1,408 | 2,056 | 6 | 13 | DEFER | later | slice/network |  |
 | `case-catalogue` | 1,015 | 377 | 2 | 4 | RESHAPE | 6 | slice/publication | Well-formedness checks; registers with the gate. |
 | `ratification` | 4,102 | 8,886 | 7 | 27 | REBUILD | 6 | slice/publication | Imports 27 modules. Minimal two-signature ceremony first. |
-| `case-checker` | 2,243 | 3,207 | 6 | 12 | RESHAPE | 6 | tool/case-checker | A pure function a stranger can run. Keep it standalone; today it reads 14 foreign tables. |
+| `case-checker` | 2,243 | 3,207 | 6 | 12 | RESHAPE | 6 | tool/case-checker | A pure function a stranger can run. Keep it standalone. Its table access is unmeasured: the checker is a 6 MB embedded program string. |
 | `case-import` | 2,701 | 4,350 | 6 | 16 | DEFER | later | slice/network | 21 tables. |
 | `case-disclosures` | 2,447 | 4,225 | 4 | 28 | RESHAPE | 6 | slice/publication | Minimal disclosures in the first spine; imports 28 modules today. |
 | `case-account` | 925 | 1,800 | 5 | 11 | DEFER | later | slice/publication |  |
@@ -516,7 +605,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | `tasks` | 1,709 | 2,759 | 4 | 10 | DEFER | later | ui/feed |  |
 | `machinery-producers` | 1,209 | 1,206 | 2 | 15 | DROP | - | - | Each slice registers its own feed items. |
 | `action-producers` | 1,571 | 1,884 | 2 | 16 | DROP | - | - | Same. |
-| `queue-producers` | 3,707 | 4,616 | 2 | 28 | DROP | - | - | Same; reads 10 foreign tables. |
+| `queue-producers` | 3,707 | 4,616 | 2 | 28 | DROP | - | - | Same; reads 11 foreign tables. |
 | `notice-producers` | 1,702 | 3,464 | 2 | 25 | DROP | - | - | Same. |
 | `queue` | 3,550 | 6,345 | 4 | 16 | RESHAPE | 7 | ui/feed | Feed core with a producer registry. |
 | `translations` | 1,027 | 1,575 | 4 | 8 | DEFER | later | edge/words | Group translations sit on the new words package. |
@@ -557,7 +646,8 @@ Importers and imports count other modules, from the actual import statements. Si
 | Bob's product rulings (`build/rulings-product/`, DEC series) | 9 subject files | Fold the ones still in force into the construct specs as plain statements. |
 | `docs/development/ux-substrate/` and `words.json` | 133 files | Carry as design input to the interface edge. |
 | Old tests | 640K lines | An oracle, not cargo. Run the relevant ones against a lifted module once, then write fewer tests named for behaviour. The 425 files named for a tranche and the 62 that boot the whole plane do not carry. |
-| `build/plan`, `build/jobs`, `build/rulings.md`, `process/` | about 12,000 files | Stay in the old repo as history. |
+| `build/rulings.md`, `build/plan/next.md`, and design lanes under `build/plan/` | part of about 12,000 files | Not all history. They hold live product decisions: the storage and scale rulings and service levels (`lane-performance`), the multi-AI design (`lane-ai-design`), and open items such as what happens when a record fills. Mine them for Bob's rulings on the product; leave the process records. |
+| `build/jobs`, `process/`, and the process records in `build/plan` | most of those 12,000 files | Stay in the old repo as history. |
 | `docs/development/measurements/` | 76 files | Keep reachable: these are facts about real documents and platform limits that were expensive to learn. |
 | Fixtures (PDFs, spreadsheets, captured pages) | several hundred files | Carry only those a ported test uses. |
 
@@ -577,27 +667,47 @@ Importers and imports count other modules, from the actual import statements. Si
 
 8. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
+### Settled by reading the old repository (17 December)
+
+9. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
+10. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
+11. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
+12. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
+13. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
+
 ### Open
 
+14. **The capture gate.** Proposed: keep capture unconditional, and hold reading, search and publication until a scan verdict. The old code gates only opening. And what happens when the scanner is down: proposed, hold and say so.
+15. **Where the routing contract lives.** Proposed: in the kernel as `kernel/work`, with the assistant registering the AI route. Bob described the functions as the assistant package's. The behaviour is the same; the difference is which way the import points.
+16. **Is Anthropic a supported provider?** The AI design lane's charter says excluded; the later product-rulings summary says it is one provider among several.
+17. **One norms package under four constructs.** Proposed on the evidence that four fifths of `standards` is shared. The alternative is four independent packages that duplicate the shared shape.
+18. **Iceberg.** Not in any document. Is it still intended for Level 3, or does "bulk tables in R2" cover it?
+19. **Is the October storage design still current?** Three levels, record split per project for the beta. If so, `kernel/store` is designed for Level 2 from the first contract.
+20. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each.
+21. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
+22. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
+23. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard". I would use "norm"; Bob's call.
+24. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
+25. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
+26. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
 
-9. **Where the routing contract lives.** Proposed here: in the kernel as `kernel/work`, with the assistant registering the AI route. Bob described the functions as the assistant package's. The behaviour is the same; the difference is which way the import points.
-10. **Provider neutrality and the provider catalogue in the old code.** Not found on a light look. To be read properly.
-11. **How traverse and find get their speed.** Three options: read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs, and the first real test of what justifies an exposure.
+## 7. What was examined, and what was not
 
-12. **Storage and scale.** Still the largest kernel decision. Bob says design discussion for small, mid-sized and enterprise use is recorded in canon documents. A search of `docs/architecture/` for Iceberg, sharding, multiple Durable Objects and enterprise scale found one relevant line: a community's structure "fits one Durable Object's SQLite (10 GB)" (`BIO_Capability_Ladders_v0_1.md`, line 378). A pointer to the document is needed. The substrate tier raises the stakes: traversal joins across constructs, so the store contract must make cross-construct reads cheap without letting one construct read another's tables.
-13. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
-14. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard", which now means something narrower. The Action layer's conformance work needs one word for the wider sense. I would use "norm"; Bob's call.
-15. **Regulator and agency judgments.** Whether the old code holds them, or only court decisions. To check when the judgments package's turn comes.
-16. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system, including membership, publication and the scheduler. Bob's notes use it for the substrate bodies. This map says "substrate construct" for the second sense; a settled name is needed before the specs are written.
-17. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
-18. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
-19. **The cross-table SQL count.** An estimate. Measure it with a parser before the store and construct contracts are fixed.
+**Examined for the fifth revision,** each by a separate read-only investigation whose report I have not independently re-verified line by line:
 
-## 7. What I did not examine
+| Question | What was read | Weakest part |
+|---|---|---|
+| Cross-table SQL | Every source file parsed; 25 pairs checked by hand, all real | 41 statements with run-time table names are not resolved |
+| The assistant | `agent-model`, `ai-accounts`, `admission`, `steps`, `run-productions`, the AI design lane | `queue`, `tasks`, `question-explorer`, `answers`, `skills`, `credentials` not read in depth |
+| Norms | `standards`, `law-relations`, `conformance`, `jurisdictions`, Capability Ladders section 6C and 7 | The 80 to 85% share is an estimate from function ranges; `consequences` and `escalation` only searched |
+| Storage and scale | A wide search of `docs/`, `build/` and `requirements/` | The study's figures were quoted, not re-derived |
+| File safety | `file-safety`, `file-scanner`, `acquisition`, `capture` and their requirements | Requirements marked "not yet met" were not confirmed as implemented; nothing was run |
+
+**Not examined:**
 
 - The interface's quality and whether the deployed product works end to end.
 - The `process4` and `neoprocess` repositories.
 - The contents of the fixtures and the measurement files.
 - Whether old tests pass in full: three modules were run (497 of 498 passed, on Node 22 rather than the pinned 26).
-- The code of the AI modules. For the fourth revision I read the stated purpose of ten AI and feed modules and ran one search for provider names.
-- The code of the substrate modules. For the second revision I read the stated purpose of 18 modules in `build/requirements/`, the construct table in `BIO_System_Design.md` section 3, and the import statements of `publication`, `docket` and `public-read`. Nothing else in the old tree was opened.
+- The code of the substrate modules other than `standards` and `law-relations`: their modes rest on stated purposes only.
+- `case-checker`'s embedded program, and the `consequences` and `escalation` modules.

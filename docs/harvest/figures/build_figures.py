@@ -78,7 +78,7 @@ f.lines(262, 139, [('boot the whole product', 'n'), ('154 test files start a Wor
 f.arrow([(244, 220), (244, 278)]); f.badge(244, 248, 3)
 f.lines(262, 249, [('import most of the product', 'n'), ('in order to list it', 's')], 'start')
 f.arrow([(136, 324), (136, 398)]); f.badge(136, 360, 1)
-f.lines(154, 361, [('query tables they', 'n'), ('do not own: 77 modules', 's')], 'start')
+f.lines(154, 361, [('query tables they', 'n'), ('do not own: 76 modules', 's')], 'start')
 f.arrow([(352, 324), (352, 398)]); f.badge(352, 360, 2)
 f.lines(370, 361, [('import it:', 'n'), ('137 of 141', 's')], 'start')
 # target
@@ -126,7 +126,7 @@ f.save()
 f = Fig('fig-3-tiers', 960, 600, 'The five tiers: imports point down only')
 bands = [('edge', 'Edges', ['Nothing imports them'], ['words', 'interface', 'composition', 'journeys']),
          ('slice', 'Slices', ['One capability each,', 'end to end'], ['intake', 'content', 'find', 'inquiry', 'bias', 'publication', 'public read', 'action', 'assistant']),
-         ('sub', 'Substrate', ['One package per construct;', 'traverse reads across all'], ['entities', 'ties', 'time', 'money', 'organisations', 'law', 'standards', 'policies', 'judgments', 'analysis', 'traverse']),
+         ('sub', 'Substrate', ['One package per construct;', 'traverse reads across all'], ['entities', 'ties', 'time', 'money', 'organisations', 'norms', 'law', 'standards', 'policies', 'judgments', 'analysis', 'traverse']),
          ('kernel', 'Kernel', ['Small contract packages'], ['grammar', 'store', 'record', 'authority', 'credentials', 'provenance', 'ops', 'work', 'construct', 'scheduler', 'instance']),
          ('found', 'Foundations', ['Pure: no storage,', 'no clock, no words'], ['formats', 'recognisers', 'civil time', 'signatures', 'jurisdictions', 'fleet workers'])]
 y = 20
@@ -188,26 +188,26 @@ f.box(60, 390, 880, 50, [('Ops declared by slices and constructs', 'b'), ('the s
 f.save()
 
 # ---------------------------------------------------------------- 6 intake
-f = Fig('fig-6-intake', 960, 400, 'The intake package: capture, then acquisition; nothing unscanned enters the record')
+f = Fig('fig-6-intake', 960, 420, 'The intake package: every capture is kept as evidence at once, and none is used before it has a scan verdict')
 f.box(20, 112, 124, 70, [('A source', 'b'), ('fetch or upload;', 's'), ('more routes later', 's')])
-f.panel(168, 56, 444, 150, 'Capture: evidentiary transfer')
-f.panel(632, 56, 232, 150, 'Acquisition: parsing')
-f.box(182, 112, 128, 70, [('Held', 'b'), ('outside the record', 's')], 'slice')
-f.box(326, 112, 128, 70, [('File safety', 'b'), ('scanner worker', 's')], 'slice')
-f.box(474, 112, 124, 70, [('Receipt', 'b'), ('hash, store,', 's'), ('timestamp', 's')], 'slice')
-f.box(644, 112, 100, 70, [('Read', 'b'), ('formats, PDF,', 's'), ('OCR ladder', 's')], 'slice')
-f.box(754, 112, 100, 70, [('Readings', 'b'), ('with method', 's'), ('and grade', 's')], 'slice')
-f.box(880, 122, 64, 50, [('content', 'b')], 'slice')
-for a, b in [(144, 180), (310, 324), (454, 472), (598, 642), (744, 752), (854, 878)]:
-    f.arrow([(a + 1, 147), (b, 147)])
-f.raw(f'<path d="M464 36 L464 356" stroke="{INK}" stroke-width="1.5" stroke-dasharray="6 5" fill="none"/>')
-f.text(456, 44, 'outside the record', 12, 'end', 400, GREY); f.text(472, 44, 'inside the record', 12, 'start', 700)
-f.text(464, 378, 'Only a document that passes the scan crosses this line', 12.5, 'middle', 400, GREY)
-f.arrow([(390, 182), (390, 278)]); f.text(380, 246, 'fails', 12, 'end', 400, GREY)
-f.box(300, 280, 150, 50, [('Refused', 'b'), ('reason recorded', 's')])
-f.arrow([(536, 182), (536, 278)])
-f.box(476, 280, 150, 50, [('kernel/provenance', 'b'), ('the register', 's')], 'kernel')
-key(f, 700, 310, ['kernel', 'slice'])
+f.panel(168, 56, 302, 150, 'Capture: evidentiary transfer')
+f.panel(526, 56, 238, 150, 'Acquisition: parsing')
+f.box(182, 112, 128, 70, [('Hash and store', 'b'), ('bytes kept whole,', 's'), ('never altered', 's')], 'slice')
+f.box(328, 112, 128, 70, [('Receipt', 'b'), ('provenance', 's'), ('register', 's')], 'kernel')
+f.box(538, 112, 104, 70, [('Read', 'b'), ('formats, PDF,', 's'), ('OCR ladder', 's')], 'slice')
+f.box(652, 112, 100, 70, [('Readings', 'b'), ('with method', 's'), ('and grade', 's')], 'slice')
+f.box(790, 112, 150, 70, [('In use', 'b'), ('content, search,', 's'), ('cases', 's')], 'slice')
+for a_, b_ in [(144, 180), (310, 326), (456, 536), (642, 650), (752, 788)]:
+    f.arrow([(a_ + 1, 147), (b_, 147)])
+f.raw(f'<path d="M498 36 L498 330" stroke="{INK}" stroke-width="1.5" stroke-dasharray="6 5" fill="none"/>')
+f.text(490, 44, 'kept as evidence', 12, 'end', 700); f.text(506, 44, 'released for use', 12, 'start', 700)
+f.arrow([(392, 182), (392, 288)]); f.text(402, 240, 'queues a scan', 12, 'start', 400, GREY)
+f.box(308, 290, 168, 60, [('File safety', 'b'), ('scanner worker', 's')], 'slice')
+f.arrow([(476, 320), (496, 320)]); f.text(506, 316, 'clear verdict:', 12, 'start', 400, GREY); f.text(506, 332, 'the gate opens', 12, 'start', 400, GREY)
+f.arrow([(306, 320), (266, 320)])
+f.box(24, 282, 240, 76, [('Threat found, or no verdict', 'b'), ('bytes stay as evidence; held from', 's'), ('reading, search and cases', 's')])
+f.text(498, 392, 'Nothing crosses the dashed line without a verdict. Nothing to its left is ever deleted by a scan.', 12.5, 'middle', 400, GREY)
+key(f, 700, 316, ['kernel', 'slice'])
 f.save()
 
 # ---------------------------------------------------------------- 7 build order
