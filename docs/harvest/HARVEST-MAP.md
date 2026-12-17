@@ -38,6 +38,14 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 - File safety tools, like AI providers, are chosen by each group from a catalogue.
 - The October storage design is an input, not a constraint: storage is re-derived as the architecture changes. `STORAGE-ASSESSMENT.md` beside this file assesses SQLite, Iceberg and Parquet for service levels 2 and 3.
 
+**Seventh revision, 17 December: understanding, the beta, and more decisions**
+
+- **Understanding is defined** in Bob's words: the combined substrate of data, reasoning and experience on which members, with an optional AI, make judgments. A new wave U brings hypotheses, contradictions, re-evaluation and intent out of "later".
+- **Every construct is in before the beta.** S2 and U are now "before the beta", not "after the spine". Figure 7 is redrawn.
+- **Corpus export joins the first spine**, in wave 6.
+- "Norm" is the word for anything conduct is measured against.
+- Storage: the SQLite starting position is accepted; background search and dependence on a Cloudflare product at levels 2 and 3 are both accepted.
+
 ## 1. What the measurements say
 
 The old tree is not a tangle. Its layering is real, and that is why a harvest is possible at all. What stops it scaling is four kinds of coupling the folder structure does not show.
@@ -103,19 +111,36 @@ The constructs (time, money, law and the rest) are the primary source substrate 
 
 **Figure 2. Bob's chain, and the substrate constructs meaning is held in.** The small print under each step names the packages that carry it.
 
-![A chain of seven steps: documents, content, meaning, understanding, investigations, cases, actions. Meaning is held in ten substrate constructs: time, money, laws and regulations, standards, policies, judgments, organisations, ties, entities and analysis. Understanding comes from traversing them.](figures/fig-2-chain.svg)
+![A chain of seven steps: documents, content, meaning, understanding, investigations, cases, actions. Meaning is held in ten substrate constructs: time, money, laws and regulations, standards, policies, judgments, organisations, ties, entities and analysis. Understanding, which is data, reasoning and experience brought together, comes from traversing them.](figures/fig-2-chain.svg)
 
 | Step in the chain | Packages in this map | Waves |
 |---|---|---|
 | Documents | `intake/capture` (transfer, file safety, provenance receipts) | 2 |
 | Content | `intake/acquisition` (the reading ladder), `slice/content` | 3 |
 | Meaning | the substrate constructs | 4, S1, S2 |
-| Understanding | `substrate/traverse`, `slice/find`; later `slice/understanding` | 4, S1, later |
+| Understanding | the constructs, `substrate/traverse`, `slice/find`, `slice/understanding` | 4, S1, S2, U |
 | Investigations | `slice/inquiry` | 5 |
 | Cases | `slice/publication`, `slice/bias`, `slice/public-read` | 6 |
 | Actions | `slice/action` | action |
 
-Two points here are mine and unconfirmed. First, the old tree has a layer it calls Understanding (`intent`, `investigation`, `reevaluation`); I have left it deferred and mapped Bob's "understanding" to traversal and find, which may not be what he means. Second, the old `inquiry` module stands for Bob's "investigations".
+**What "understanding" means** (Bob, 17 December). In a workflow made of both algorithms and AI, judgment is what comes of bringing perspective, evidence, reasoning, prior knowledge and experience together to reach a sound decision. Experienced professionals such as journalists, activists and lawyers provide it; so, optionally, does an AI. Civicsmith does not make the judgment. It assembles what a judgment is made from and creates the occasion for it. "Understanding" is Bob's word for that assembled substrate: data, reasoning, and experience in the form of hunches, leads, contradictions and the like.
+
+So understanding is not one more tier of data above meaning. It is three things brought together for a person who is about to judge:
+
+| Part | What it is | Where it lives in this map |
+|---|---|---|
+| Data | what the record holds about the world, cited and graded | the substrate constructs, content |
+| Reasoning | what follows from the data without anyone deciding: paths between things, the weakest link, what was in force, what changed, where the record disagrees with itself | `substrate/traverse`, `slice/find`, strength in `slice/inquiry`, `contradiction`, `reevaluation` |
+| Experience | what people bring and the record keeps so it is not lost: hunches, leads, looks that found nothing, the declared lens | `hypotheses`, the leads and absences in `observation-log`, `slice/bias`, `intent`'s discovery loop |
+
+The earlier map mapped understanding to traversal and find and left the old tree's layer of that name deferred. That was too narrow. `hypotheses`, `contradiction`, `reevaluation` and `intent` now form wave U, a `slice/understanding`, due before the beta. Their modes are provisional: I have read their stated purposes, not their code.
+
+Two consequences for the architecture:
+
+- **A judgment is a kind of work.** When the system reaches a point where a judgment is needed, it asks `kernel/work` (figure 9), and the request carries the understanding assembled for it. Whether a member or an AI answers is the router's business.
+- **The system proposes and never concludes.** Everything in the reasoning row is derived and labelled as derived; nothing in it is a finding until someone judges it. This is the canon's rule that the machine may find, pursue, extract and check, and never concludes.
+
+One point to confirm: the old `inquiry` module stands for Bob's "investigations".
 
 ### The tiers
 
@@ -299,7 +324,7 @@ This closes the gap the old requirements name without discarding evidence. Bob a
 
 **File safety tools are chosen by the group.** As with AI providers, a group selects which file safety tools to use, according to the licences it already holds and what it can afford to add (Bob, 17 December). The old code has this already: a catalogue of outside scanners, rebuilders, sandboxes and reputation services, each opt-in with a stated data-handling declaration, an administrator's screen to choose and add one, and a refusal of any service that shares samples. ClamAV is the default that needs no licence.
 
-That makes two provider catalogues with the same shape: AI providers and file safety tools. I would define the catalogue once, as a small kernel contract (an entry, its declaration of what data leaves the group, who may enable it, and the credentials it needs), and let the assistant and intake each register their kind of provider. This is a proposal, not yet discussed.
+That makes two provider catalogues with the same shape: AI providers and file safety tools. I would define the catalogue once, as a small kernel contract (an entry, its declaration of what data leaves the group, who may enable it, and the credentials it needs), and let the assistant and intake each register their kind of provider. Bob's answer (17 December): if appropriate. So it is decided when both catalogues are designed, on whether one contract really fits both without bending either.
 
 **Figure 6. The intake package: kept as evidence at once, used only after a verdict.**
 
@@ -370,27 +395,39 @@ The substrate modules moved in this revision are marked RESHAPE as a default. I 
 
 ### The waves
 
-Waves 0 to 7 with S1 are a proposed first spine. A group can install nothing yet, but a member can sign in, capture a document safely, read it, find it, hold what it says about time and money, traverse that, ask a question that rests on it, and publish a signed case, with its declared bias, that a stranger can verify. S1 exists to prove the construct contract on two unlike constructs before inquiry is built on it: time is mostly derivation over an engine, money is table-heavy with its own document kinds. S2 brings the remaining constructs one package at a time: organisations, laws, standards, policies, judgments and analysis.
+Waves 0 to 7 with S1 are a proposed first spine. A group can install nothing yet, but a member can sign in, capture a document safely, read it, find it, hold what it says about time and money, traverse that, ask a question that rests on it, publish a signed case, with its declared bias, that a stranger can verify, and leave with a verifiable copy of the record.
 
-Which constructs come before inquiry, and whether S2 must be complete before the first beta, are Bob's decisions; section 6 lists them.
+**All constructs before the beta** (Bob, 17 December): the full set is central to reaching viable conclusions in an inquiry. So S2 and U are not optional later work; they are the second half of the road to the beta.
 
-**Figure 7. Build order.** Line counts are the old source each wave draws on.
+That leaves one sequencing choice: which constructs are built before inquiry, and which between inquiry and the beta. The tradeoffs of putting some after:
 
-![The first spine runs through waves 0, 1, 2, 3, 4, S1, 5 and 6, with wave 7, the interface, growing beside waves 1 to 6. After the spine come S2, the assistant, action and distribution.](figures/fig-7-build-order.svg)
+| | Two constructs before inquiry, the rest after (proposed) | Every construct before inquiry |
+|---|---|---|
+| The construct contract | Proven on two unlike constructs, then frozen; the rest are written once against a stable contract | Each construct written while the contract is still moving; a change is paid for once per construct |
+| Inquiry's assumptions | Risk that inquiry, strength or the screens assume something only time and money happen to share | Inquiry sees the full variety from the start |
+| First end-to-end walk | Early: every tier is exercised before most of the code is written | Late: about 36K more lines of old source to bring over before anything runs end to end |
+| Parallel work | After S1 the remaining constructs are independent packages and can be built side by side | Little to parallelise until the contract settles |
+| Beta date | Same: everything is in before the beta either way | Same |
+
+I recommend the left column, with one safeguard against its risk: before S1 is declared done, each remaining construct's contract is written out on paper and checked against the construct contract, so that anything time and money do not exercise (adoption and binding in norms, identity claims in organisations) is found before inquiry is built. Time is mostly derivation over an engine and money is table-heavy with its own document kinds, which is why those two.
+
+**Figure 7. Build order to the beta.** Line counts are the old source each wave draws on.
+
+![The first spine runs through waves 0, 1, 2, 3, 4, S1, 5 and 6, with wave 7, the interface, growing beside waves 1 to 6. Before the beta come S2, the remaining constructs, and U, understanding, which can be built in parallel once S1 has fixed the construct contract. The assistant, action and distribution are still to be placed relative to the beta.](figures/fig-7-build-order.svg)
 
 **Figure 8. Old source lines by mode.** The exact figures are in the table below.
 
-![Bar chart of old source lines by mode: LIFT 60,625 in 32 modules; RESHAPE 134,976 in 47; REDESIGN 66,367 in 18; REBUILD 32,608 in 9; DEFER 125,324 in 66; DROP 15,603 in 6.](figures/fig-8-modes.svg)
+![Bar chart of old source lines by mode: LIFT 60,625 in 32 modules; RESHAPE 146,813 in 52; REDESIGN 66,367 in 18; REBUILD 32,608 in 9; DEFER 113,487 in 61; DROP 15,603 in 6.](figures/fig-8-modes.svg)
 
 ### Totals by mode
 
 | Mode | Modules | Source lines | Test lines |
 |---|---:|---:|---:|
 | LIFT | 32 | 60,625 | 63,349 |
-| RESHAPE | 47 | 134,976 | 210,762 |
+| RESHAPE | 52 | 146,813 | 226,893 |
 | REDESIGN | 18 | 66,367 | 90,529 |
 | REBUILD | 9 | 32,608 | 64,133 |
-| DEFER | 66 | 125,324 | 185,287 |
+| DEFER | 61 | 113,487 | 169,156 |
 | DROP | 6 | 15,603 | 25,603 |
 | **All** | 178 | 435,503 | 639,663 |
 
@@ -405,16 +442,17 @@ Which constructs come before inquiry, and whether S2 must be complete before the
 | 4 | Find, entities and ties | 6 | 19,431 | 26,794 |
 | S1 | Substrate, first two constructs: time and money, plus traversal | 6 | 9,968 | 11,774 |
 | 5 | Inquiry slice | 8 | 23,762 | 38,856 |
-| 6 | Publication slice, with declared bias | 11 | 31,649 | 58,299 |
+| 6 | Publication slice, with declared bias | 12 | 32,775 | 59,445 |
 | 7 | Interface shell, feed, journeys (grows with each slice) | 7 | 20,334 | 36,507 |
-| S2 | Substrate, remaining constructs: organisations, law, standards, policies, judgments, analysis | 13 | 25,788 | 23,515 |
+| S2 | Substrate, remaining constructs: organisations, norms, law, standards, policies, judgments, analysis | 13 | 25,788 | 23,515 |
+| U | Understanding: hypotheses, contradictions, re-evaluation, intent | 4 | 10,711 | 14,985 |
 | dist | Distribution | 4 | 10,452 | 17,349 |
 | assistant | Assistant and AI runs | 16 | 30,562 | 49,001 |
 | action | Action layer | 14 | 34,470 | 44,164 |
-| later | Everything else deferred | 36 | 57,396 | 85,489 |
+| later | Everything else deferred | 31 | 45,559 | 69,358 |
 | - | Dropped | 6 | 15,603 | 25,603 |
 
-Waves 0 to 7 with S1 together draw on 261,232 old source lines and 394,542 old test lines. Adding S2 brings that to 287,020 and 418,057.
+Waves 0 to 7 with S1 together draw on 262,358 old source lines and 395,688 old test lines. Adding S2 and U, which must both be in before the beta, brings that to 298,857 and 434,188.
 
 ## 4. Every module
 
@@ -484,7 +522,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | `acquisition` | 4,485 | 10,031 | 13 | 17 | REBUILD | 2 | intake/capture | In the old code this is the fetch act (fetch, hash, store, receipt), not parsing. Rebuild with `capture` as the evidentiary-transfer half of the intake package. |
 | `capture` | 5,027 | 10,597 | 23 | 13 | REBUILD | 2 | intake/capture | See acquisition. 24 tables. |
 | `doorbell` | 1,206 | 2,509 | 7 | 6 | DEFER | later | intake/capture | Public intake without an account. |
-| `file-safety` | 3,411 | 4,925 | 3 | 14 | RESHAPE | 2 | intake/capture | Part of the capture boundary by Bob's decision (16 Dec). Old code scans after the receipt and gates only opening the original; the new gate covers reading, search and publication. Imports `capture`, which inverts the layering. |
+| `file-safety` | 3,411 | 4,925 | 3 | 14 | RESHAPE | 2 | intake/capture | Part of the capture boundary by Bob's decision (16 Dec): nothing enters the record unscanned, from the first beta member. 14 imports to narrow. |
 | `sources` | 1,095 | 1,847 | 8 | 6 | DEFER | later | intake/capture | Source disclosure history. |
 
 ### Old layer 4: Content
@@ -493,7 +531,7 @@ Importers and imports count other modules, from the actual import statements. Si
 |---|---:|---:|---:|---:|---|---|---|---|
 | `calibration` | 1,048 | 1,098 | 4 | 4 | DEFER | later | intake/acquisition | Engine fidelity measurements. |
 | `reading-pipeline` | 4,546 | 12,085 | 2 | 9 | RESHAPE | 3 | intake/acquisition | The tier ladder: the parsing half of the intake package (Bob's "acquisition"). 88 exports; publish the ladder, hide the rest. |
-| `extraction` | 4,989 | 10,623 | 22 | 15 | RESHAPE | 3 | intake/acquisition | Stores readings. `readings` is read directly by 12 other modules. |
+| `extraction` | 4,989 | 10,623 | 22 | 15 | RESHAPE | 3 | intake/acquisition | Stores readings. Its tables are read directly from 27 places. |
 | `content` | 3,988 | 5,313 | 29 | 11 | RESHAPE | 3 | slice/content | The unit everything cites. Small sharp contract: extent grammar and content address. |
 
 ### Old layer 5: Meaning, bias and retrieval
@@ -507,13 +545,13 @@ Importers and imports count other modules, from the actual import statements. Si
 | `connections` | 3,081 | 4,173 | 19 | 12 | RESHAPE | 4 | substrate/ties | Member-recorded connections between records. Needed early because strength rests on the weakest connection. |
 | `observation-log` | 3,128 | 2,352 | 17 | 7 | RESHAPE | 4 | slice/find | Recording that a look found nothing is core doctrine; keep it in the first spine. |
 | `law-relations` | 933 | 1,140 | 2 | 4 | RESHAPE | S2 | substrate/law | How one instrument bears on another: amendment, repeal, incorporation, and later decisions' treatment of a decision. Incorporation is how a standard such as a building code comes to bind. |
-| `standards` | 3,623 | 4,021 | 19 | 17 | REDESIGN | S2 | substrate/norms, law, standards, policies, judgments | Seven kinds in one table. About four fifths is a shape all kinds share, which becomes `substrate/norms`; the rest divides among law, standards, policies and judgments. Technical standards (editions, adoption, `bindsAt`) are already built. |
+| `standards` | 3,623 | 4,021 | 19 | 17 | REDESIGN | S2 | substrate/law, standards, policies, judgments | Its "standard" means anything an act is measured against: statutes, regulations, ordinances, court decisions and orders, adopted policies, public commitments. Bob (17 Dec) holds laws, standards, policies and judgments as four constructs, so this module splits four ways; the contract is designed fresh. |
 | `progressions` | 2,248 | 2,753 | 11 | 14 | RESHAPE | S1 | substrate/time | Declared flows and the stages real documents thread through; missing and overdue stages derived on read. |
 | `money` | 1,643 | 2,191 | 15 | 13 | RESHAPE | S1 | substrate/money | Money facts with their axes; refuses sums across axes. The table-heavy construct that proves the contract beside time. |
 | `money-checks` | 1,026 | 1,336 | 4 | 8 | RESHAPE | S1 | substrate/money | Checks that raise questions, never verdicts. |
-| `duties` | 2,224 | 2,479 | 13 | 18 | RESHAPE | S2 | substrate/law | Obligations, prohibitions and powers: who owes what, to whom, by when, under which authority. Reads no foreign table. |
+| `duties` | 2,224 | 2,479 | 13 | 18 | RESHAPE | S2 | substrate/law | Obligations, prohibitions and powers: who owes what, to whom, by when, under which authority. |
 | `people` | 2,320 | 2,605 | 9 | 15 | RESHAPE | S2 | substrate/organisations | The people the record is about; never concludes about a person. |
-| `explore` | 1,156 | 1,731 | 2 | 7 | RESHAPE | S1 | substrate/traverse | The one read across every registered owner, each hop cited and graded, the weakest governing. Issues no SQL at all: already built the way the construct contract asks. |
+| `explore` | 1,156 | 1,731 | 2 | 7 | RESHAPE | S1 | substrate/traverse | The one read across every registered owner, each hop cited and graded, the weakest governing. This is the traversal Bob describes; it proves the construct contract. |
 | `bias` | 1,922 | 2,044 | 11 | 6 | RESHAPE | 6 | slice/bias | In the first spine by Bob's decision (16 Dec): undeclared bias is the danger, and a case should not publish without its declared lens. |
 | `query-language` | 3,028 | 2,124 | 3 | 7 | RESHAPE | 4 | slice/find | Grammar and compiler; pure once it stops reading other tables. |
 | `retrieval-browse` | 1,449 | 2,319 | 1 | 13 | DEFER | later | slice/find |  |
@@ -529,13 +567,13 @@ Importers and imports count other modules, from the actual import statements. Si
 | `accepted-work` | 263 | 863 | 10 | 6 | DEFER | later | slice/publication | Comes with case import. |
 | `leg-earning` | 1,407 | 1,462 | 8 | 13 | RESHAPE | 5 | slice/inquiry | Rule engine. |
 | `inquiry` | 3,851 | 6,105 | 26 | 17 | REBUILD | 5 | slice/inquiry | The central working object. Rebuild on the new kernel with the old tests as oracle. |
-| `hypotheses` | 1,132 | 2,174 | 2 | 9 | DEFER | later | slice/inquiry |  |
+| `hypotheses` | 1,132 | 2,174 | 2 | 9 | RESHAPE | U | slice/understanding | Hunches held as hypotheses. Part of the experience a member judges from; mode provisional. |
 | `steps` | 1,715 | 1,514 | 9 | 11 | DEFER | later | slice/inquiry | Records a step as done by a member or the system through one op: the nearest old thing to work routing. |
 | `citation` | 2,148 | 3,544 | 4 | 11 | REBUILD | 5 | slice/inquiry |  |
 | `basis-version-grammar` | 1,128 | 970 | 1 | 6 | RESHAPE | 5 | slice/inquiry |  |
 | `basis-versions` | 2,855 | 4,904 | 21 | 12 | REBUILD | 5 | slice/inquiry |  |
 | `strength` | 3,081 | 4,955 | 17 | 16 | RESHAPE | 5 | slice/inquiry | Derived, never stated; mostly arithmetic over published reads. |
-| `contradiction` | 3,834 | 4,469 | 11 | 15 | DEFER | later | slice/inquiry |  |
+| `contradiction` | 3,834 | 4,469 | 11 | 15 | RESHAPE | U | slice/understanding | Where the record disagrees with itself. Part of understanding; mode provisional. |
 | `run-rules` | 2,486 | 1,921 | 15 | 3 | DEFER | assistant | slice/assistant | Pure; lifts when the assistant comes. |
 | `ai-use` | 1,310 | 1,801 | 7 | 9 | DEFER | assistant | slice/assistant |  |
 | `ai-runs` | 3,812 | 4,760 | 13 | 17 | DEFER | assistant | slice/assistant |  |
@@ -555,16 +593,16 @@ Importers and imports count other modules, from the actual import statements. Si
 
 | Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
 |---|---:|---:|---:|---:|---|---|---|---|
-| `intent` | 2,276 | 3,238 | 7 | 13 | DEFER | later | slice/understanding |  |
+| `intent` | 2,276 | 3,238 | 7 | 13 | RESHAPE | U | slice/understanding | Goals and objectives, and the discovery loop by which unasked-for findings arrive as proposals a member adopts or sets aside. Mode provisional. |
 | `investigation` | 1,583 | 1,274 | 5 | 15 | DEFER | later | slice/understanding |  |
-| `reevaluation` | 3,469 | 5,104 | 10 | 18 | DEFER | later | slice/understanding | The kernel must still emit "what changed" from day one so this can be added without reading ten foreign tables. |
+| `reevaluation` | 3,469 | 5,104 | 10 | 18 | RESHAPE | U | slice/understanding | Says which findings are affected when something they rest on changes. Fed by the change feed; mode provisional. |
 
 ### Old layer 8: Publication
 
 | Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
 |---|---:|---:|---:|---:|---|---|---|---|
 | `case-grammar` | 3,185 | 4,907 | 14 | 4 | RESHAPE | 6 | slice/publication | 210 exports, the widest surface in the tree. Decide the contract first. |
-| `corpus-export` | 1,126 | 1,146 | 3 | 9 | DEFER | later | slice/publication | "A group that cannot leave can be held": small, and arguably first-spine. Reads 11 foreign tables through a generic pager, a likely justified exposure. |
+| `corpus-export` | 1,126 | 1,146 | 3 | 9 | RESHAPE | 6 | slice/publication | In the first spine by Bob's decision (17 Dec): a group that cannot leave can be held. Reads 11 foreign tables through a generic pager, a likely justified exposure. |
 | `case-carriage` | 1,756 | 3,715 | 7 | 13 | RESHAPE | 6 | slice/publication | Fold into publication. |
 | `case-tensions` | 980 | 1,090 | 9 | 10 | DEFER | later | slice/publication |  |
 | `publication` | 3,842 | 6,317 | 17 | 16 | REBUILD | 6 | slice/publication | The one irreversible act. Not in an import cycle: `publication/worker.mjs` sits in this folder but belongs to `public-read`, which is what made it look like one. Separate the folders. |
@@ -684,31 +722,35 @@ Importers and imports count other modules, from the actual import statements. Si
 11. **Laws, standards, policies and judgments: a shared core with thin layers** (17 December).
 12. **Storage is re-derived with the architecture** (17 December). The October design is an input.
 13. **Storage starting position** (17 December): the record stays in SQLite and scales by splitting across objects; Iceberg or Parquet are additions for bulk data only. See `STORAGE-ASSESSMENT.md`.
-14. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
+14. **Background search is acceptable** for questions that span a whole large record, and **a level 2 or 3 deployment may depend on a Cloudflare product** that level 1 does not use (17 December).
+15. **Every construct is in before the beta** (17 December).
+16. **"Norm"** is the word for anything conduct is measured against: a law, a standard, a policy or a judgment (17 December).
+17. **Understanding** is the combined substrate of data, reasoning and experience on which members, with an optional AI, make judgments (17 December).
+18. **Corpus export is in the first spine** (17 December).
+19. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
 ### Leaning, not yet firm
 
-15. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
+20. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
 ### Settled by reading the old repository (17 December)
 
-16. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
-17. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
-18. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
-19. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
-20. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
+21. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
+22. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
+23. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
+24. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
+25. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
 
 ### Open
 
-21. **Storage: three questions left** from `STORAGE-ASSESSMENT.md` section 8: whether level 2's cross-project questions are settled before the kernel contracts; whether a background search answering in seconds to a minute is acceptable; whether a level 2 or 3 deployment may depend on a Cloudflare product level 1 does not use.
-22. **One provider catalogue for AI and file safety.** Proposed above; not yet discussed.
-23. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each, on the full tradeoffs. Work to do, not a ruling to wait for.
-24. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
-25. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
-26. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard". I would use "norm"; Bob's call.
-27. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
-28. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
-29. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
+26. **When to design the split across projects.** Recommended: a short design pass before the kernel contracts, described in `STORAGE-ASSESSMENT.md` section 9. Awaiting Bob's answer.
+27. **Where the assistant, action and distribution sit relative to the beta.**
+28. **May an AI's judgment stand on its own,** or is it always a proposal a member adopts? The canon says the second. It sets the admission rule for the AI caller class.
+
+29. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each, on the full tradeoffs. Work to do, not a ruling to wait for.
+30. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
+31. **Which constructs come before inquiry.** Recommended: time and money, the rest between inquiry and the beta, with each remaining construct's contract checked on paper first. Section 3 sets out the tradeoffs.
+32. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
 
 ## 7. What was examined, and what was not
 

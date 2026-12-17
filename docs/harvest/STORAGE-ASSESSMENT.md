@@ -5,7 +5,7 @@ Written 17 December 2026, as a companion to `HARVEST-MAP.md`. It answers two que
 1. Can SQLite fully support what service levels 2 and 3 will need?
 2. If not, what are the tradeoffs of anticipating other engines in today's architecture?
 
-**Status:** Bob accepted the starting position on 17 December 2026: the record stays in SQLite and scales by splitting across objects, with Iceberg or Parquet as additions for bulk data only. Questions 2 to 4 in section 8 remain open.
+**Status:** Bob accepted the starting position on 17 December 2026: the record stays in SQLite and scales by splitting across objects, with Iceberg or Parquet as additions for bulk data only. Questions 3 and 4 in section 8 were answered yes the same day. Question 2 has a recommendation in section 9 awaiting his answer.
 
 This is an assessment and a recommendation. It rests on the old repository's own measurements and on Cloudflare's public documentation as found by search on 17 December 2026. Nothing here was benchmarked for this document. Section 7 lists what is unverified.
 
@@ -155,8 +155,28 @@ These three are where a columnar store earns its place.
 
 1. Is "the record stays in SQLite; scale by splitting" acceptable as the starting position, with Iceberg and Parquet as additions for bulk data only? **Accepted, 17 December.**
 2. Should level 2's cross-project questions (section 4's table) be settled before the kernel contracts, as recommended, or deferred until level 1 is built?
-3. Is a background search that answers in seconds to a minute acceptable for questions that span a whole large record?
-4. May a level 2 or 3 group's deployment depend on a Cloudflare product that a level 1 group does not use?
+3. Is a background search that answers in seconds to a minute acceptable for questions that span a whole large record? **Yes, 17 December.**
+4. May a level 2 or 3 group's deployment depend on a Cloudflare product that a level 1 group does not use? **Yes, 17 December.**
+
+## 9. Recommendation on question 2: when to design the split
+
+Design the split now, on paper, before the kernel contracts are written. Do not build it. The pass is short and its output is a few pages.
+
+**Why now.** `kernel/store`, `kernel/record` and `kernel/authority` each have to promise something about scope: whose data a handle reaches, what one transaction may cover, where an id resolves. If those promises are written for one database and level 2 arrives later, every package built on them is reopened. Written for the split from the start, level 1 is simply the case where there is one object.
+
+**What the pass must decide:**
+
+1. **The unit of splitting.** The October design says "per project". That needs testing against where the bulk is. If captured documents, their text and the substrate constructs are shared by the whole group, as entities and laws naturally are, then splitting by project moves the inquiries and cases but leaves the largest data in one object. The cut may need to be by kind of data (a corpus object, a substrate object, an object per project for working material) and not only by project. I have not checked how the old code scopes captures to projects; that is the first thing to read.
+2. **A scope for every package:** group-wide, per project, or both. One table, one line per package.
+3. **The rules across scopes:** no transaction spans two scopes; a reference across scopes is by id through the owner's contract; anything that gathers across scopes is a read model fed by the change feed.
+4. **A home for what every call needs:** who is asking, what they may see, the member's feed.
+5. **The upgrade path:** how a level 1 record becomes a level 2 record by a step the copy runs on its own data, as Bob ruled in October.
+
+**What it costs to do now:** a design pass of perhaps two or three sessions, including reading how the old code scopes captures, visibility and projects.
+
+**What it costs to defer:** nothing until level 2 is wanted, then the kernel contracts and every package's storage assumptions at once.
+
+**The test that it worked:** level 1 is built with the scoped contract and runs as "level 2 with one of everything". No package can tell the difference.
 
 ## Sources
 

@@ -99,7 +99,7 @@ f.save()
 # ---------------------------------------------------------------- 2 chain
 f = Fig('fig-2-chain', 960, 440, "The chain from documents to actions, and the substrate constructs meaning is held in")
 steps = [('Documents', ['intake/capture'], 'slice'), ('Content', ['intake/acquisition', 'content'], 'slice'),
-         ('Meaning', ['the substrate'], 'sub'), ('Understanding', ['traverse', 'find'], 'slice'),
+         ('Meaning', ['the substrate'], 'sub'), ('Understanding', ['data, reasoning,', 'experience'], 'slice'),
          ('Investigations', ['inquiry'], 'slice'), ('Cases', ['publication', 'bias'], 'slice'), ('Actions', ['action'], 'slice')]
 w, g, x0, y0, h = 118, 17, 16, 52, 78
 f.text(x0, 34, 'Each step rests on the one to its left', 13, 'start', 400, GREY)
@@ -211,11 +211,11 @@ key(f, 700, 316, ['kernel', 'slice'])
 f.save()
 
 # ---------------------------------------------------------------- 7 build order
-f = Fig('fig-7-build-order', 960, 420, 'Build order: the first spine, the interface that grows beside it, and what follows')
+f = Fig('fig-7-build-order', 960, 522, 'Build order: the first spine, the interface that grows beside it, and what follows')
 f.text(16, 34, 'The first spine', 15, 'start', 700); f.text(134, 34, 'built left to right; old source lines each wave draws on', 12, 'start', 400, GREY)
 spine = [('0', ['Foundations'], '9K', 'found'), ('1', ['Kernel'], '76K', 'kernel'), ('2', ['Capture and', 'file safety'], '25K', 'slice'),
          ('3', ['Acquisition', 'and content'], '46K', 'slice'), ('4', ['Find, entities,', 'ties'], '19K', 'slice'), ('S1', ['Time, money,', 'traverse'], '10K', 'sub'),
-         ('5', ['Inquiry'], '24K', 'slice'), ('6', ['Publication', 'and bias'], '32K', 'slice')]
+         ('5', ['Inquiry'], '24K', 'slice'), ('6', ['Publication,', 'bias, export'], '33K', 'slice')]
 w, g, x0 = 103, 15, 16
 for i, (tag, nm, k, t) in enumerate(spine):
     x = x0 + i * (w + g)
@@ -224,13 +224,13 @@ for i, (tag, nm, k, t) in enumerate(spine):
 x1 = x0 + w + g
 f.box(x1, 164, 944 - x1 - (960 - (x0 + 8 * w + 7 * g)) + 16, 44, [('7  ·  Interface shell, feed and journeys', 'b'), ('grows with every wave  ·  20K lines', 's')], 'edge')
 f.raw(f'<path d="M16 240 L944 240" stroke="{RULE}" stroke-width="1.5"/>')
-f.text(16, 272, 'After the spine', 15, 'start', 700); f.text(134, 272, 'each named with what it needs first', 12, 'start', 400, GREY)
-after = [(16, 330, 'S2', ['Organisations, law, standards,', 'policies, judgments, analysis'], '26K lines · needs S1', 'sub'),
-         (364, 180, 'Assistant', ['the second client', 'of every op'], '31K lines · needs 6', 'slice'),
-         (562, 180, 'Action', ['plans, filings,', 'escalation'], '34K lines · needs 6 and S2', 'slice'),
-         (760, 184, 'Distribution', ['installer, releases,', 'fleet'], '10K lines · needs 6', 'edge')]
-for x, ww, tag, nm, k, t in after:
-    f.box(x, 290, ww, 100, [(tag, 'h')] + [(n, 'n') for n in nm] + [(k, 's')], t)
+f.text(16, 272, 'Before the beta', 15, 'start', 700); f.text(138, 272, 'every construct and understanding; can be built in parallel once S1 has fixed the construct contract', 12, 'start', 400, GREY)
+f.box(16, 290, 456, 84, [('S2', 'h'), ('Organisations, norms, law, standards, policies, judgments, analysis', 'n'), ('26K lines  ·  needs S1', 's')], 'sub')
+f.box(488, 290, 456, 84, [('U', 'h'), ('Understanding: hypotheses, contradictions, re-evaluation, intent', 'n'), ('11K lines  ·  needs S1 and 5', 's')], 'slice')
+f.raw(f'<path d="M16 398 L944 398" stroke="{RULE}" stroke-width="1.5"/>')
+f.text(16, 430, 'Also to place', 15, 'start', 700); f.text(124, 430, 'their order relative to the beta is not yet set', 12, 'start', 400, GREY)
+for x, tag, k, t in [(16, 'Assistant', '31K lines  ·  needs 6', 'slice'), (332, 'Action', '34K lines  ·  needs 6 and S2', 'slice'), (648, 'Distribution', '10K lines  ·  needs 6', 'edge')]:
+    f.box(x, 446, 296, 56, [(tag, 'b'), (k, 's')], t)
 f.save()
 
 # ---------------------------------------------------------------- 9 work routing
@@ -278,9 +278,9 @@ f.raw(f'<path d="M16 182 L944 182" stroke="{RULE}" stroke-width="1.5"/>')
 f.save()
 
 # ---------------------------------------------------------------- 8 modes
-MODES = [('LIFT', 'move nearly as is', 60625, 32), ('RESHAPE', 'keep the code, redraw the boundary', 134976, 47),
+MODES = [('LIFT', 'move nearly as is', 60625, 32), ('RESHAPE', 'keep the code, redraw the boundary', 146813, 52),
          ('REDESIGN', 'new contract, old code as reference', 66367, 18), ('REBUILD', 're-specify and build fresh', 32608, 9),
-         ('DEFER', 'after the first spine', 125324, 66), ('DROP', 'do not carry', 15603, 6)]
+         ('DEFER', 'after the first spine', 113487, 61), ('DROP', 'do not carry', 15603, 6)]
 f = Fig('fig-8-modes', 960, 330, 'Old source lines by harvest mode')
 bx, bw = 348, 424
 for v in (0, 50000, 100000, 150000):
