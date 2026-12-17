@@ -51,6 +51,14 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 - **`PRINCIPLES.md`** states the founding principles and the ruled relationship between the machine and the member, from the canon and Bob's rulings. Bob pointed out that the map had been drawn without them. Three of the map's proposals contradicted them and are corrected: work routing, the assistant as a caller, and the description of who judges. Figures 5 and 9 are redrawn.
 - **`SPLIT-DESIGN.md`** is the design pass Bob asked for. Its main finding is that the record should be split by kind of data, into five scopes, and not per project as the October design had it.
 
+**Ninth revision, 17 December: Bob's answers on the gate, the global record, the beta and measurement**
+
+- **The record is as global as it can be**, from documents through to understanding. A project is a focus on it, and what is strictly per project stays small.
+- **Evidence and reasoning are a gate** on what goes into a work product. Design Requirement 12 may need to evolve to say so.
+- **The assistant and action are in the beta.** Figure 7 is redrawn.
+- **Commits in the owning scope** are favoured for the write path.
+- **Measurement is disciplined:** justified, surgically scaled, and done only when the result is a unique and valued input to a material decision. The measurements proposed earlier are re-examined against that.
+
 ## 1. What the measurements say
 
 The old tree is not a tangle. Its layering is real, and that is why a harvest is possible at all. What stops it scaling is four kinds of coupling the folder structure does not show.
@@ -347,6 +355,15 @@ Two smaller findings. `file-safety` imports `capture` to serve original bytes, w
 
 **The split is now designed on paper in `SPLIT-DESIGN.md`.** Its finding: the bulk of the record (captures, text, the meaning layer) is group-wide, so the October cut "per project" would move the small data and leave the large. It proposes five scopes by kind of data (head, corpus, meaning, project, published), with no transaction spanning two.
 
+**The record is global; a project is a focus** (Bob, 17 December). The intention is to keep the record, from documents through to understanding, as global as possible. People draw on all of their past experience to act in the moment, and a group's record should serve it the same way. What is strictly per project should be small. Bob named the tension this creates: a global context has great value, and the task in front of a member needs focus. Finding the balance is part of project-based research and case development.
+
+For the architecture that means two different things are not to be confused:
+
+- **Where data lives:** globally, in the corpus and meaning scopes. A project owns its stances, working material, drafts, plans and determinations, and little else.
+- **What a member is looking at:** a project is a focus on the global record. It holds the selection of what bears on its objective, by reference and never by copy, and search, traversal and the assistant work inside that selection first, with the rest of the record one deliberate step away. Stepping outside the focus is always possible and always visible, so that the wider context informs the work without flooding it.
+
+How wide the default focus is, and how the step outside it is offered, is a design question for the interface and for find. It should be tried on real investigations, not settled on paper.
+
 **Status of what follows** (Bob, 17 December): the October design reflects the storage element as it stood then. The re-architecture changes the workflow's structure, and storage, like every other element, is to be re-derived as that work proceeds. Whether SQLite can carry levels 2 and 3, and what role Iceberg or Parquet might have, is assessed in `STORAGE-ASSESSMENT.md`. Bob accepted its starting position on 17 December: the record stays in SQLite and scales by splitting; Iceberg or Parquet are for bulk data only.
 
 The design work Bob referred to exists. It is not in `docs/architecture/`; it is in `build/rulings.md`, `build/plan/next.md` and a study at `build/plan/lane-performance/service-levels.html`.
@@ -390,10 +407,12 @@ The design work Bob referred to exists. It is not in `docs/architecture/`; it is
 - Every capability is an op. The interface and the assistant are two clients of the same ops.
 - A package that needs looking done asks `kernel/work`. It never imports the assistant. Only looking is routed; the assistant's result is a proposal, and a member's act decides.
 - The machine may do the looking; the member does the concluding. No machine credential reaches an op that accepts, attests, ratifies or captures.
+- Only conclusions and findings supported by evidence through sound reasoning go into a work product. Narrative enters only as declared bias, and bias is kept out of what a published case and its action options rest on. This is a gate, and it is meant to be one.
 - Grades and strength are computed from evidence, by reasoning the record can show. No caller of any class, member or machine, has an op that sets one. A hunch or a bias is held, labelled, and never counted as support.
 - Every capture is kept as evidence at once and never altered. Nothing captured is read, searched, cited or published before it has a scan verdict.
 - A construct is added by writing a package that meets the construct contract. No kernel or traversal change.
 - A size budget per package, with the split made when it is reached.
+- A measurement is made only when its result is a unique and valued input to a material decision, its time and cost are justified, and it is scaled to answer that question and no more (Bob, 17 December). Each proposed measurement names the decision it informs.
 
 ## 3. Modes
 
@@ -412,9 +431,11 @@ The substrate modules moved in this revision are marked RESHAPE as a default. I 
 
 Waves 0 to 7 with S1 are a proposed first spine. A group can install nothing yet, but a member can sign in, capture a document safely, read it, find it, hold what it says about time and money, traverse that, ask a question that rests on it, publish a signed case, with its declared bias, that a stranger can verify, and leave with a verifiable copy of the record.
 
-**All constructs before the beta** (Bob, 17 December): the full set is central to reaching viable conclusions in an inquiry. So S2 and U are not optional later work; they are the second half of the road to the beta.
+**What the beta holds** (Bob, 17 December): every construct, because the full set is central to reaching viable conclusions in an inquiry; and the assistant and action. So S2, U, the assistant and action are not later work; they are the second half of the road to the beta. I have assumed distribution is in as well, since a group cannot join a beta it cannot install; Bob to confirm.
 
-That leaves one sequencing choice: which constructs are built before inquiry, and which between inquiry and the beta. The tradeoffs of putting some after:
+That puts about 374K of the old tree's 435K source lines in play before the beta, and leaves about 46K for after it (monitoring, following, case import, network notices and similar). The assistant and action modules keep the mode DEFER in section 4 only because none has been examined yet; each gets a real mode when its turn comes.
+
+The sequencing choice among the constructs, agreed by Bob on 17 December as the left column below: time and money before inquiry, the rest between inquiry and the beta. The tradeoffs were:
 
 | | Two constructs before inquiry, the rest after (proposed) | Every construct before inquiry |
 |---|---|---|
@@ -428,7 +449,7 @@ I recommend the left column, with one safeguard against its risk: before S1 is d
 
 **Figure 7. Build order to the beta.** Line counts are the old source each wave draws on.
 
-![The first spine runs through waves 0, 1, 2, 3, 4, S1, 5 and 6, with wave 7, the interface, growing beside waves 1 to 6. Before the beta come S2, the remaining constructs, and U, understanding, which can be built in parallel once S1 has fixed the construct contract. The assistant, action and distribution are still to be placed relative to the beta.](figures/fig-7-build-order.svg)
+![The first spine runs through waves 0, 1, 2, 3, 4, S1, 5 and 6, with wave 7, the interface, growing beside waves 1 to 6. Before the beta come S2, the remaining constructs; U, understanding; the assistant; action; and distribution. S2 and U can be built in parallel once S1 has fixed the construct contract.](figures/fig-7-build-order.svg)
 
 **Figure 8. Old source lines by mode.** The exact figures are in the table below.
 
@@ -745,31 +766,36 @@ Importers and imports count other modules, from the actual import statements. Si
 19. **An AI's judgment may not stand on its own** (17 December, restating DEC-24). The machine may do the looking; the member does the concluding. `PRINCIPLES.md` holds the full set of rules.
 20. **Evidence and reasoning are parties to the relationship** (17 December). A hunch or bias may be part of an investigation; it is graded as true only when the evidence supports it through solid reasoning.
 21. **The split is designed before the kernel contracts** (17 December). Done on paper in `SPLIT-DESIGN.md`.
-22. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
+22. **The record is as global as it can be,** from documents through to understanding; what is strictly per project is small; a project is a focus on the global record (17 December).
+23. **Evidence and reasoning gate what enters a work product.** Narrative enters only as bias, and bias is factored out of the published case and the action options (17 December).
+24. **The assistant and action are in the beta** (17 December).
+25. **The write path commits in the owning scope** (17 December, "I tend to favor").
+26. **The first exposure cases are decided as the work reaches them,** on the full tradeoffs (17 December).
+27. **Time and money come before inquiry;** the other constructs between inquiry and the beta (17 December).
+28. **Measurement discipline** (17 December): justified, surgically scaled, and only where the result is a unique and valued input to a material decision.
+29. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
 ### Leaning, not yet firm
 
-23. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
+30. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
 ### Settled by reading the old repository (17 December)
 
-24. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
-25. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
-26. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
-27. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
-28. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
+31. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
+32. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
+33. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
+34. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
+35. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
 
 ### Open
 
-29. **The split design's five questions** (`SPLIT-DESIGN.md` section 7): the five scopes as the starting shape; whether a project can hide a captured document; where questions and findings live; "commit, then projections" for the write path; one extra hop per call.
-30. **Three tensions with the principles** (`PRINCIPLES.md` section 5), chiefly the capture gate against "no tool gates work".
-
-31. **Where the assistant, action and distribution sit relative to the beta.**
-
-32. **The first exposure cases.** `bundles`, `register`, `content`, `captured_locators`, `files`: a read function or a declared exposure for each, on the full tradeoffs. Work to do, not a ruling to wait for.
-33. **How traverse and find get their speed.** Read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs.
-34. **Which constructs come before inquiry.** Recommended: time and money, the rest between inquiry and the beta, with each remaining construct's contract checked on paper first. Section 3 sets out the tradeoffs.
-35. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system. Bob's notes use it for the substrate bodies. A settled name is needed before the specs are written.
+36. **A word for Bob's sense of "construct".** Recommended: "dimension", keeping "construct" for the canon's 17 major parts of the system. Bob used it himself in DEC-409: "research on people, events, money, donations, and other dimensions". Awaiting Bob's answer; the map still says "substrate construct".
+37. **Design Requirement 12.** Bob's view is that it may need to evolve to recognise the evidence gate. A proposed wording is in `PRINCIPLES.md` section 5.
+38. **Is distribution in the beta?** Assumed yes.
+39. **How wide a project's default focus is,** and how the step outside it is offered.
+40. **One extra hop per call** at level 2, to the head and then to the owning scope (`SPLIT-DESIGN.md` question 5).
+41. **Does "factored out" mean bias is absent from a published case, or present and set apart?** The canon has ordinary bias disclosed and travelling with the case, and unsupported hunches disqualifying.
+42. **How traverse and find get their speed.** Start with the narrowest option, read functions through each owner's contract. Measure only if the first two constructs show a problem.
 
 ## 7. What was examined, and what was not
 

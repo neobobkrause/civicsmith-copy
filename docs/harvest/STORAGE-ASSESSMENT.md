@@ -133,16 +133,17 @@ These three are where a columnar store earns its place.
 4. **Treat Parquet for large tabular sources as the first real candidate** for the bulk role, to be decided on measurement.
 5. **Treat Iceberg as a level 3 option** for cross-project read models and background queries, to be revisited when a level 3 group is real and Basin has more history.
 
-**Measure before any of 4 or 5 is committed:**
+**Measurements, under Bob's discipline of 17 December.** A measurement is made only when its result is a unique and valued input to a material decision, its time and cost are justified, and it is scaled to that question and no more. Against that test, none of the measurements first listed here is due now:
 
-| Measurement | Why |
-|---|---|
-| Per-table sizes of a loaded record | Shows what share is text, index, history and derived tables. Decides how much step 2 buys |
-| A large ledger queried three ways: SQLite rows, a held CSV read on demand, a Parquet file | Decides whether Parquet earns its dependency |
-| Basin SQL latency and cost for the candidate cross-project queries | Decides whether "background" means seconds or minutes |
-| Whether Basin SQL can be called from a Worker with an account-scoped credential | Not found in the documentation searched |
-| Expunging a row from an Iceberg table and proving it gone | A condition of putting any captured content there |
-| Fan-out search across 10, 50 and 200 project objects | Decides between fan-out and a shared index for level 2 |
+| Measurement | The decision it would inform | When that decision arises | Now? |
+|---|---|---|---|
+| Per-table sizes of a loaded record | How much moving text out of the record buys | When the blob role of `kernel/store` is designed. One query on an existing copy | No; cheap when wanted |
+| A large ledger queried as rows, as a held file, as Parquet | Whether Parquet earns its dependency | When a group brings a ledger too large for the current design | No |
+| Basin SQL latency, cost and how a Worker calls it | Whether Iceberg serves level 3's background queries | When a level 3 group is real | No |
+| Expunging a row from an Iceberg table | Whether captured content may ever go there | Only if Iceberg is adopted for content that can be expunged | No |
+| Fan-out search across many objects | Fan-out or a shared index at level 2 | When level 2 is built | No |
+
+What is decided without measuring: the record stays in SQLite, the contract names three roles, and the first implementation of anything is the narrowest one that works.
 
 **Unverified in this document:**
 

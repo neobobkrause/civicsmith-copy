@@ -4,6 +4,17 @@ Written 17 December 2026, as a companion to `HARVEST-MAP.md` and `STORAGE-ASSESS
 
 It rests on a read-only study of how the old code scopes data. That study read schemas and requirements, not every code path; section 8 lists what is inferred.
 
+## 0. Bob's direction, 17 December
+
+Given after reading this document's first version:
+
+- **The record is to be as global as it can be,** from documents through to understanding. People use the whole of their past experience to act in the moment; a group's record should serve it the same way. What is strictly per project should be small.
+- **A tension is named and kept:** a global context has great value, and the task in front of a member needs focus. Finding the balance is part of project-based research and case development.
+- **Commits in the owning scope** are favoured for the write path.
+- Bob does not recall the October decisions on what is global and what is per project, so they carry no weight against this.
+
+This confirms the cut by kind of data. It also settles questions 2 and 3 in section 7, and adds one design idea, set out in section 2a: a project is a focus on the record, not a container for part of it.
+
 ## 1. The finding that changes the plan
 
 The October design split the record "per project". The old code and the canon both say that is the wrong cut.
@@ -41,6 +52,17 @@ A sixth place, R2, holds file bytes and any bulk tables, as the storage assessme
 | Level 3, Coalition | its own object, reads cached | split further, by intake period or by digest | split further, by construct | one object per project | its own object |
 
 The corpus is the scope that outgrows one object first, and it is the easiest to split again: captures are immutable and keyed by digest, so shards never need to agree with each other about anything.
+
+## 2a. A project is a focus, not a container
+
+The data lives globally. A project owns only what is its own thinking. What a project adds beyond that is focus:
+
+- **A selection by reference.** A project holds which captures, findings, entities and questions bear on its objective, as references into the corpus and meaning scopes. The old code has the seed of this in the table that records a capture as "seen in" a project: "a reference and not a second home".
+- **Work happens inside the focus first.** Search, traversal and the assistant's looking start within the project's selection.
+- **The step outside is deliberate and visible.** A member can always widen to the whole record, and the record of the look says that they did. The wider context informs the work without flooding it.
+- **The focus is not a fence.** It decides what is shown first, never what a member is allowed to see. Sight is still decided by the head.
+
+This is where the tension Bob named is managed. It is an interface and search design question more than a storage one, and it should be tuned on real investigations.
 
 ## 3. Rules across scopes
 
@@ -109,17 +131,17 @@ Bob ruled in October that the move must be a step a copy runs on its own data. W
 
 No id changes and no record is rewritten. A level 1 copy that was built to these contracts is already "level 2 with one of everything", and the test of the design is that no package can tell the difference.
 
-## 7. Questions for Bob
+## 7. Questions, and where each stands
 
-1. **Is the cut by kind of data, with the five scopes above, the right starting shape?** It replaces "per project" from October.
-2. **Do captured documents belong to the whole group, or can a project hide them?** The canon says the evidence corpus stays shared. The old code hides any bundle that names a project, with no exception for documents. If the corpus is wholly shared, it sits cleanly in one scope. If a project can hide a document, the corpus needs each bundle's project and the caller's sight, which this design provides, but the principle should be stated.
-3. **Where do questions and findings live?** I have put them in meaning, because several projects share a question. They could instead be a scope of their own.
-4. **Is "commit, then projections" acceptable** for the write path, with projections a moment behind at level 2 and above? Is there any write that must stay atomic across scopes? I believe publication does not need it: an edition pins findings and captures by hash, and what is pinned by hash cannot change under it.
-5. **Is one extra hop per call acceptable** at level 2, to the head and then to the owning scope? It is what keeps sight correct and current.
+1. **Is the cut by kind of data the right starting shape?** Confirmed in direction by Bob: the record global, per-project small.
+2. **Do captured documents belong to the whole group?** Yes, by Bob's intent. The old code's hiding of documents filed under a hidden project is not carried over as it stands. Protection of sources keeps its own rules.
+3. **Where do questions and findings live?** In meaning, with the rest of the global record, through to understanding.
+4. **"Commit, then projections" for the write path.** Favoured by Bob. Still to settle when `kernel/record` is designed: whether any write must stay atomic across scopes. I believe publication does not need it, because an edition pins what it rests on by hash.
+5. **One extra hop per call at level 2,** to the head and then to the owning scope. Open.
 
 ## 8. What is inferred, not read
 
-- That the bulk is in the group-wide tables. No per-table size measurement of a loaded record exists. It is the first measurement to make.
+- That the bulk is in the group-wide tables. No per-table size measurement of a loaded record exists. The schemas make this likely enough to design on; a measurement is worth making only if a decision comes to depend on the exact shares.
 - That each of the 28 promotion steps writes only its own module's tables.
 - That the feed and the observation log depend on one database: taken from the list of tables they read, not traced in code.
 - How captured documents are filed in practice: whether most carry a home project.

@@ -224,13 +224,12 @@ for i, (tag, nm, k, t) in enumerate(spine):
 x1 = x0 + w + g
 f.box(x1, 164, 944 - x1 - (960 - (x0 + 8 * w + 7 * g)) + 16, 44, [('7  ·  Interface shell, feed and journeys', 'b'), ('grows with every wave  ·  20K lines', 's')], 'edge')
 f.raw(f'<path d="M16 240 L944 240" stroke="{RULE}" stroke-width="1.5"/>')
-f.text(16, 272, 'Before the beta', 15, 'start', 700); f.text(138, 272, 'every construct and understanding; can be built in parallel once S1 has fixed the construct contract', 12, 'start', 400, GREY)
+f.text(16, 272, 'Before the beta', 15, 'start', 700); f.text(138, 272, 'everything a group needs to reach a sound conclusion and act on it', 12, 'start', 400, GREY)
 f.box(16, 290, 456, 84, [('S2', 'h'), ('Organisations, norms, law, standards, policies, judgments, analysis', 'n'), ('26K lines  ·  needs S1', 's')], 'sub')
 f.box(488, 290, 456, 84, [('U', 'h'), ('Understanding: hypotheses, contradictions, re-evaluation, intent', 'n'), ('11K lines  ·  needs S1 and 5', 's')], 'slice')
-f.raw(f'<path d="M16 398 L944 398" stroke="{RULE}" stroke-width="1.5"/>')
-f.text(16, 430, 'Also to place', 15, 'start', 700); f.text(124, 430, 'their order relative to the beta is not yet set', 12, 'start', 400, GREY)
-for x, tag, k, t in [(16, 'Assistant', '31K lines  ·  needs 6', 'slice'), (332, 'Action', '34K lines  ·  needs 6 and S2', 'slice'), (648, 'Distribution', '10K lines  ·  needs 6', 'edge')]:
-    f.box(x, 446, 296, 56, [(tag, 'b'), (k, 's')], t)
+for x, tag, d, k, t in [(16, 'Assistant', 'looks and proposes, on every surface', '31K lines  ·  needs 6', 'slice'), (332, 'Action', 'plans, filings, escalation', '34K lines  ·  needs 6 and S2', 'slice'), (648, 'Distribution', 'installer, releases, fleet', '10K lines  ·  needs 6', 'edge')]:
+    f.box(x, 390, 296, 76, [(tag, 'b'), (d, 'n'), (k, 's')], t)
+f.text(16, 496, 'S2 and U can be built side by side once S1 has fixed the construct contract. About 374K old source lines are drawn on before the beta; about 46K wait until after.', 12, 'start', 400, GREY)
 f.save()
 
 # ---------------------------------------------------------------- 9 work routing
