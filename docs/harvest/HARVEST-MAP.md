@@ -13,6 +13,11 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 - A wrong note is corrected: `publication` is not in an import cycle.
 - Eight diagrams are added.
 
+**Third revision, 17 December, after Bob's notes on standards and policies**
+
+- **Standards** and **policies** are constructs of their own, beside laws and judgments. The old `standards` module covers all four under one word, so it now splits four ways and its mode changes from RESHAPE to REDESIGN.
+- The eight figures are redrawn as SVG files in `figures/`, with one colour per tier throughout. `figures/build_figures.py` regenerates them.
+
 ## 1. What the measurements say
 
 The old tree is not a tangle. Its layering is real, and that is why a harvest is possible at all. What stops it scaling is four kinds of coupling the folder structure does not show.
@@ -48,35 +53,9 @@ The four couplings:
 
 All four have the same cure: the dependency points the other way. A package declares what it offers and registers it; nothing central imports it.
 
-**Figure 1. The four couplings today, and the inversion that removes them.**
+**Figure 1. The four couplings today, and how each is turned round.** The numbers match the list above.
 
-```mermaid
-flowchart TB
-  subgraph today["Today"]
-    direction TB
-    tests["Module tests"]
-    reg["Central registries and the test world"]
-    mods["178 modules"]
-    db[("One SQLite database, 624 tables")]
-    words["Interface word list, 34K lines"]
-    tests -. "4: 154 files boot a Worker, 102 spawn a process" .-> reg
-    reg -- "3: import most of the product to enumerate it" --> mods
-    mods -- "1: 77 modules issue SQL at tables they do not own" --> db
-    mods -- "2: 137 of 141 import it" --> words
-  end
-  subgraph target["Target"]
-    direction TB
-    edge2["Edge: words and the composition root"]
-    own["A package's own tests"]
-    pkg["A package"]
-    kern["Kernel contracts"]
-    edge2 -- "binds words to codes, assembles what packages registered" --> pkg
-    own -- "run alone, on a test kit" --> pkg
-    pkg -- "registers its ops, checks, feed items and kinds" --> kern
-    pkg -- "reaches only its own tables, through the store contract" --> kern
-  end
-  today ~~~ target
-```
+![Two panels. Today: module tests boot the whole product, central registries import most of it, 77 modules query tables they do not own, and 137 of 141 import the interface word list. Target: a package is tested alone, reaches only its own tables through the store contract, registers with the kernel, and has words bound to its codes at the edge.](figures/fig-1-couplings.svg)
 
 ## 2. The target shape
 
@@ -90,29 +69,9 @@ Bob's statement of what rests on what:
 
 The constructs (time, money, law and the rest) are the primary source substrate of meaning, and understanding comes from traversing them.
 
-**Figure 2. Bob's chain, with the substrate constructs and where each step lives in the map.**
+**Figure 2. Bob's chain, and the substrate constructs meaning is held in.** The small print under each step names the packages that carry it.
 
-```mermaid
-flowchart LR
-  doc["Documents<br/><i>intake/capture</i>"]
-  con["Content<br/><i>intake/acquisition, content</i>"]
-  mea["Meaning"]
-  und["Understanding<br/><i>traverse, find</i>"]
-  inv["Investigations<br/><i>inquiry</i>"]
-  cas["Cases<br/><i>publication</i>"]
-  act["Actions<br/><i>action</i>"]
-  doc --> con --> mea --> und --> inv --> cas --> act
-  subgraph sub["Substrate constructs: the bodies meaning is held in"]
-    direction TB
-    c1["Time"]
-    c2["Money"]
-    c3["Law, policies, standards, judgments"]
-    c4["Organisations, roles, participants"]
-    c5["Ties"]
-    c6["Entities"]
-  end
-  mea --- sub
-```
+![A chain of seven steps: documents, content, meaning, understanding, investigations, cases, actions. Meaning is held in ten substrate constructs: time, money, laws and regulations, standards, policies, judgments, organisations, ties, entities and analysis. Understanding comes from traversing them.](figures/fig-2-chain.svg)
 
 | Step in the chain | Packages in this map | Waves |
 |---|---|---|
@@ -128,65 +87,9 @@ Two points here are mine and unconfirmed. First, the old tree has a layer it cal
 
 ### The tiers
 
-**Figure 3. The tiers. An arrow means "may import". Nothing imports upward.**
+**Figure 3. The five tiers and their packages.** A package may import from any tier below its own, never from one above. The colours here mark the same tiers in every later figure.
 
-```mermaid
-flowchart TB
-  subgraph edges["Edges: nothing imports them"]
-    direction LR
-    e1["words"]
-    e2["interface shell and screens"]
-    e3["assistant client"]
-    e4["composition root"]
-    e5["end-to-end journeys"]
-  end
-  subgraph slices["Slices: one capability end to end"]
-    direction LR
-    s1["intake: capture and acquisition"]
-    s2["content"]
-    s3["find"]
-    s4["inquiry"]
-    s5["bias"]
-    s6["publication and public read"]
-    s7["action"]
-  end
-  subgraph substrate["Substrate: the constructs meaning is held in"]
-    direction LR
-    b0["entities"]
-    b1["ties"]
-    b2["time"]
-    b3["money"]
-    b4["organisations"]
-    b5["law"]
-    b6["analysis"]
-    b7["traverse"]
-  end
-  subgraph kernel["Kernel: contracts"]
-    direction LR
-    k1["grammar"]
-    k2["store"]
-    k3["record"]
-    k4["authority"]
-    k5["credentials"]
-    k6["provenance"]
-    k7["ops"]
-    k8["construct"]
-    k9["scheduler"]
-    k10["instance"]
-  end
-  subgraph found["Foundations: pure, no storage, no clock, no words"]
-    direction LR
-    f1["formats and readers"]
-    f2["recognisers"]
-    f3["civil time"]
-    f4["signatures"]
-    f5["jurisdiction profiles"]
-    f6["fleet workers"]
-  end
-  edges --> slices --> substrate --> kernel --> found
-  slices --> kernel
-  edges --> kernel
-```
+![Five stacked tiers, imports pointing down only: edges, slices, substrate, kernel, foundations, each with its packages.](figures/fig-3-tiers.svg)
 
 **Foundations.** Pure packages that take bytes or values and return results. No storage, no clock, no words. Formats, recognisers, civil time, calculation, signatures, jurisdiction profiles, and the fleet workers. These are not Bob's constructs: a construct has tables, sources and record types of its own; a foundation has none.
 
@@ -214,38 +117,35 @@ flowchart TB
 | Time | `substrate/time` | `events`, `progressions`, `local-facts`; engine in `civil-time` | S1 |
 | Money | `substrate/money` | `money`, `money-checks`, `budget-doctypes` | S1 |
 | Organisational structures, roles, responsibilities, participants | `substrate/organisations` | `lines`, `people`, `roster-reader` | S2 |
-| Laws and regulations | `substrate/law` | `standards`, `law-relations`, `duties`; profiles in `jurisdictions` | S2 |
-| Policies | `substrate/law` today | a kind of standard in `standards` ("adopted policy") | S2 |
-| Standards | `substrate/law` | `standards` | S2 |
-| Court, regulator and agency judgments | `substrate/law` today | a kind of standard in `standards` ("court decision or order"), with `court-citations`, `court-doctypes` and the treatment links in `law-relations` | S2 |
+| Laws and regulations | `substrate/law` | `standards` (its statute, regulation and ordinance kinds), `law-relations`, `duties`; profiles in `jurisdictions` | S2 |
+| Standards | `substrate/standards` | none of its own; `standards` holds a code only as a kind of legal instrument | S2 |
+| Policies | `substrate/policies` | `standards` (its "adopted policy" and "public commitment" kinds) | S2 |
+| Court, regulator and agency judgments | `substrate/judgments` | `standards` (its "court decision or order" kind), `court-citations`, `court-doctypes`, and the treatment links in `law-relations` | S2 |
 | (analysis, named by the canon's capability ladders) | `substrate/analysis` | `calculations`, `workbooks`, `calc-grammar`, `sheet-worker` | S2 |
 
-The old tree already holds the seed of this tier. `connection-grammar` is a registry where each owner of a relationship kind registers, and `explore` is "the one read across every owner of a relationship", each hop cited and graded, the weakest hop governing. That is Bob's traversal, built once. The construct contract widens that registration from relationship kinds to everything a construct declares.
+**Laws, standards, policies and judgments.** Bob's definitions (17 December):
 
-**Figure 4. The construct contract: what every substrate construct declares, and who uses each part.**
+- A **standard** is a code conduct is measured against: a building code, a fire code and the like.
+- A **policy** is a stated principle an administration must follow. Policies are the promises, understandings, messages and other covenants that define an administration's relationships to others, beyond the regulations and judgments it is legally bound to.
 
-```mermaid
-flowchart TB
-  content["slice/content<br/>extents and content addresses"]
-  subgraph one["One construct, for example substrate/money"]
-    direction TB
-    t["Its own tables and document kinds"]
-    r["Its rules and derived reads"]
-  end
-  kc["kernel/construct"]
-  rec["kernel/record<br/>write path, check gate, change feed"]
-  trav["substrate/traverse"]
-  find["slice/find"]
-  inq["slice/inquiry"]
-  content -- "every record cites content" --> one
-  one -- "registers record kinds and relationship kinds" --> kc
-  one -- "writes through the one write path, contributes checks" --> rec
-  kc -- "typed reads, each hop cited and graded" --> trav
-  kc -- "what to index" --> find
-  rec -- "what changed" --> find
-  trav --> inq
-  find --> inq
-```
+The old tree has one module for all of this, `standards`, and uses "standard" for anything a government act is measured against: statute, regulation, ordinance, court decision, adopted policy, public commitment. That is a wider sense than Bob's, and it hides the distinction that matters most to a case. My reading of what separates the four is where the binding force comes from:
+
+| Construct | Binds because | A departure from it is |
+|---|---|---|
+| Laws and regulations | a legislature or rule-making body enacted it | unlawful |
+| Judgments | a court, regulator or agency ordered or decided it | a breach of an order, or contrary to precedent |
+| Standards | a law adopts or incorporates the code, or a contract or the administration itself commits to it | a failure to meet the code, unlawful only where a law adopted it |
+| Policies | the administration gave its word | a broken promise, not an unlawful act |
+
+A case must say which of these it is alleging, so the four are separate packages with separate record kinds. They do share one mechanical shape: an issuer, a citation, a period in force, and the question "what was in force on this date". I would put that shape in a small pure library in foundations, so the four packages share code without sharing tables. The link by which a law adopts a standard is a relationship between two constructs, which the old `law-relations` module already records as an incorporation.
+
+Two things I have not verified: whether the old code holds regulator and agency determinations at all, or only court decisions; and how much of `standards` is the shared shape and how much is kind-specific.
+
+**The seed of this tier.** The old tree already holds it. `connection-grammar` is a registry where each owner of a relationship kind registers, and `explore` is "the one read across every owner of a relationship", each hop cited and graded, the weakest hop governing. That is Bob's traversal, built once. The construct contract widens that registration from relationship kinds to everything a construct declares.
+
+**Figure 4. The construct contract: four things every substrate construct does.**
+
+![One construct cites content, registers its kinds with kernel/construct, writes through kernel/record, and publishes typed reads to traverse and find, which inquiry uses.](figures/fig-4-construct-contract.svg)
 
 **Slices.** Each is one capability end to end: its tables, its rules, its ops, its feed items and its screens. A slice imports kernel contracts, foundations and what the substrate publishes, and other slices only through what they publish.
 
@@ -259,28 +159,7 @@ This is a constraint on `kernel/ops` from the first contract, not a feature adde
 
 **Figure 5. The interface and the assistant are two clients of the same ops.**
 
-```mermaid
-flowchart TB
-  member["A member"]
-  ui["Interface: screens and shell"]
-  asst["Assistant, optional, any provider"]
-  pub["A stranger"]
-  sched["Scheduler"]
-  subgraph ops["kernel/ops"]
-    direction TB
-    adm["Admission: is this class of caller allowed this op, with this authority"]
-    disp["Dispatch, one answer shape, refusal codes"]
-    adm --> disp
-  end
-  pkgs["Ops declared by slices and constructs"]
-  member --> ui
-  member -. "asks" .-> asst
-  ui -- "caller class: member" --> adm
-  asst -- "caller class: AI, acting under a member, work labelled as machine work" --> adm
-  pub -- "caller class: public, through public read's own door" --> adm
-  sched -- "caller class: system" --> adm
-  disp --> pkgs
-```
+![A member uses the interface and may ask the assistant. The interface, the assistant, a stranger and the scheduler each reach kernel/ops as a class of caller; admission then dispatch lead to the same ops declared by slices and constructs.](figures/fig-5-two-clients.svg)
 
 The canon's limits on the machine (it may find, pursue, extract, check and request capture; it never touches the provenance chain, never attests, never concludes) become admission rules on the AI caller class, stated once.
 
@@ -290,34 +169,9 @@ Bob's threat model: Civicsmith's work threatens finances, ambitions and standing
 
 Capture and acquisition are two halves of one intake package, named in Bob's sense. Capture is the evidentiary transfer of a document into the store. Acquisition is parsing what a captured document contains. The old code uses the names differently: its `capture` and `acquisition` are both the transfer side, and its parsing is `reading-pipeline` and `extraction`.
 
-**Figure 6. The intake package: one way in, and nothing unscanned crosses the line.** This is the target shape; I have not yet read how the old `file-safety` module sequences these steps.
+**Figure 6. The intake package: one way in, and nothing unscanned enters the record.** This is the target shape; I have not yet read how the old `file-safety` module sequences these steps.
 
-```mermaid
-flowchart LR
-  src["A source: fetch, upload, later Drive, archive, doorbell"]
-  subgraph cap["intake/capture: evidentiary transfer"]
-    direction LR
-    hold["Bytes held outside the record"]
-    scan["File safety, with the file-scanner worker"]
-    rcpt["Hash, store, receipt, timestamp"]
-    hold --> scan
-    scan -- "passed" --> rcpt
-  end
-  refused["Refusal recorded with its reason"]
-  prov["kernel/provenance: the register"]
-  subgraph acq["intake/acquisition: parsing"]
-    direction LR
-    ladder["Reading ladder: formats, PDF, OCR"]
-    readings["Readings, with method and grade"]
-    ladder --> readings
-  end
-  content["slice/content"]
-  src --> hold
-  scan -- "failed" --> refused
-  rcpt --> prov
-  rcpt --> ladder
-  readings --> content
-```
+![A source feeds capture: bytes are held outside the record, scanned by file safety, and only on passing are hashed, stored and receipted into the provenance register. A failed scan is refused with its reason recorded. Acquisition then reads the document into graded readings, which become content.](figures/fig-6-intake.svg)
 
 ### Rules I would hold from the first commit
 
@@ -347,61 +201,25 @@ The substrate modules moved in this revision are marked RESHAPE as a default. I 
 
 ### The waves
 
-Waves 0 to 7 with S1 are a proposed first spine. A group can install nothing yet, but a member can sign in, capture a document safely, read it, find it, hold what it says about time and money, traverse that, ask a question that rests on it, and publish a signed case, with its declared bias, that a stranger can verify. S1 exists to prove the construct contract on two unlike constructs before inquiry is built on it: time is mostly derivation over an engine, money is table-heavy with its own document kinds. S2 brings the remaining constructs one package at a time.
+Waves 0 to 7 with S1 are a proposed first spine. A group can install nothing yet, but a member can sign in, capture a document safely, read it, find it, hold what it says about time and money, traverse that, ask a question that rests on it, and publish a signed case, with its declared bias, that a stranger can verify. S1 exists to prove the construct contract on two unlike constructs before inquiry is built on it: time is mostly derivation over an engine, money is table-heavy with its own document kinds. S2 brings the remaining constructs one package at a time: organisations, laws, standards, policies, judgments and analysis.
 
 Which constructs come before inquiry, and whether S2 must be complete before the first beta, are Bob's decisions; section 6 lists them.
 
-**Figure 7. Build order. An arrow means "needs".**
+**Figure 7. Build order.** Line counts are the old source each wave draws on.
 
-```mermaid
-flowchart LR
-  w0["0 Foundations"]
-  w1["1 Kernel"]
-  w2["2 Capture, with file safety"]
-  w3["3 Acquisition and content"]
-  w4["4 Find, entities, ties"]
-  s1["S1 Time, money, traverse"]
-  w5["5 Inquiry"]
-  w6["6 Publication, with bias"]
-  w7["7 Interface shell, feed, journeys"]
-  s2["S2 Organisations, law, analysis"]
-  asst["Assistant"]
-  act["Action"]
-  dist["Distribution"]
-  w0 --> w1 --> w2 --> w3 --> w4 --> s1 --> w5 --> w6
-  s1 --> s2
-  w1 --> w7
-  w7 -. "grows with each wave" .-> w6
-  w6 --> asst
-  s2 --> act
-  w6 --> act
-  w6 --> dist
-  classDef spine fill:#dbeafe,stroke:#1e40af,color:#111
-  classDef after fill:#f3f4f6,stroke:#6b7280,color:#111
-  class w0,w1,w2,w3,w4,s1,w5,w6,w7 spine
-  class s2,asst,act,dist after
-```
+![The first spine runs through waves 0, 1, 2, 3, 4, S1, 5 and 6, with wave 7, the interface, growing beside waves 1 to 6. After the spine come S2, the assistant, action and distribution.](figures/fig-7-build-order.svg)
 
-**Figure 8. Old source lines by mode.**
+**Figure 8. Old source lines by mode.** The exact figures are in the table below.
 
-```mermaid
-pie showData
-  title Old source lines by mode
-  "LIFT" : 60625
-  "RESHAPE" : 138599
-  "REDESIGN" : 62744
-  "REBUILD" : 32608
-  "DEFER" : 125324
-  "DROP" : 15603
-```
+![Bar chart of old source lines by mode: LIFT 60,625 in 32 modules; RESHAPE 134,976 in 47; REDESIGN 66,367 in 18; REBUILD 32,608 in 9; DEFER 125,324 in 66; DROP 15,603 in 6.](figures/fig-8-modes.svg)
 
 ### Totals by mode
 
 | Mode | Modules | Source lines | Test lines |
 |---|---:|---:|---:|
 | LIFT | 32 | 60,625 | 63,349 |
-| RESHAPE | 48 | 138,599 | 214,783 |
-| REDESIGN | 17 | 62,744 | 86,508 |
+| RESHAPE | 47 | 134,976 | 210,762 |
+| REDESIGN | 18 | 66,367 | 90,529 |
 | REBUILD | 9 | 32,608 | 64,133 |
 | DEFER | 66 | 125,324 | 185,287 |
 | DROP | 6 | 15,603 | 25,603 |
@@ -420,7 +238,7 @@ pie showData
 | 5 | Inquiry slice | 8 | 23,762 | 38,856 |
 | 6 | Publication slice, with declared bias | 11 | 31,649 | 58,299 |
 | 7 | Interface shell, feed, journeys (grows with each slice) | 7 | 20,334 | 36,507 |
-| S2 | Substrate, remaining constructs: organisations, law, analysis | 13 | 25,788 | 23,515 |
+| S2 | Substrate, remaining constructs: organisations, law, standards, policies, judgments, analysis | 13 | 25,788 | 23,515 |
 | dist | Distribution | 4 | 10,452 | 17,349 |
 | assistant | Assistant and AI runs | 16 | 30,562 | 49,001 |
 | action | Action layer | 14 | 34,470 | 44,164 |
@@ -447,7 +265,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | `runtime-limits` | 561 | 1,094 | 36 | 1 | LIFT | 0 | found/runtime-limits | CPU and byte accounting a Worker cannot get otherwise. |
 | `signatures` | 917 | 1,901 | 14 | 1 | LIFT | 0 | found/signatures | SSHSIG and timestamp statements. |
 | `bundler` | 4,525 | 6,860 | 8 | 3 | RESHAPE | dist | dist/bundler | Keep verify-what-you-ship; lean on esbuild for the rest. Its tests reach nine later modules. |
-| `court-citations` | 4,535 | 398 | 1 | 1 | LIFT | S2 | found/court-citations | Vendored reporter and court data; comes with law. |
+| `court-citations` | 4,535 | 398 | 1 | 1 | LIFT | S2 | found/court-citations | Vendored reporter and court data; comes with judgments. |
 | `id-spaces` | 714 | 1,071 | 4 | 2 | LIFT | S2 | found/id-spaces | Pure judgement of shared identifiers; comes with ties breadth. |
 | `subresources` | 1,620 | 745 | 11 | 2 | LIFT | 2 | found/html-capture | Pure over fetched bytes. |
 | `ooxml` | 2,608 | 3,386 | 12 | 1 | LIFT | 0 | found/formats-container | Dependency-free ZIP and XML container reader. |
@@ -462,7 +280,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | `doctypes` | 4,291 | 3,069 | 2 | 4 | LIFT | 3 | found/recognisers | Document kinds. |
 | `legistar-reader` | 526 | 560 | 3 | 2 | LIFT | later | found/readers-civic | Comes with following and events. |
 | `roster-reader` | 1,122 | 840 | 1 | 2 | LIFT | S2 | found/readers-civic | Comes with organisations. |
-| `court-doctypes` | 877 | 640 | 1 | 3 | LIFT | S2 | found/readers-civic | Comes with law. |
+| `court-doctypes` | 877 | 640 | 1 | 3 | LIFT | S2 | found/readers-civic | Comes with judgments. |
 | `budget-doctypes` | 1,067 | 683 | 1 | 2 | LIFT | S1 | found/readers-civic | Comes with money. |
 | `image-codecs` | 3,584 | 3,953 | 2 | 2 | LIFT | 3 | found/images | Pure decoders; needed by the OCR tier. |
 | `pdf-pixels` | 1,757 | 3,042 | 3 | 4 | LIFT | 3 | found/images | Page to pixels; shares a package folder with pdf-worker today, separate them. |
@@ -519,8 +337,8 @@ Importers and imports count other modules, from the actual import statements. Si
 | `local-facts` | 1,516 | 1,995 | 13 | 10 | DEFER | later | substrate/time | Member confirmation of local calendar and offices; comes with deadlines. |
 | `connections` | 3,081 | 4,173 | 19 | 12 | RESHAPE | 4 | substrate/ties | Member-recorded connections between records. Needed early because strength rests on the weakest connection. |
 | `observation-log` | 3,128 | 2,352 | 17 | 7 | RESHAPE | 4 | slice/find | Recording that a look found nothing is core doctrine; keep it in the first spine. |
-| `law-relations` | 933 | 1,140 | 2 | 4 | RESHAPE | S2 | substrate/law | How one standard bears on another, and later decisions' treatment of a decision. |
-| `standards` | 3,623 | 4,021 | 19 | 17 | RESHAPE | S2 | substrate/law | Holds statutes, regulations, ordinances, court decisions and orders, adopted policies and public commitments as kinds of one object. Whether policies, standards and judgments become separate constructs is Bob's call. Moved out of Action: a standard exists before any action. |
+| `law-relations` | 933 | 1,140 | 2 | 4 | RESHAPE | S2 | substrate/law | How one instrument bears on another: amendment, repeal, incorporation, and later decisions' treatment of a decision. Incorporation is how a standard such as a building code comes to bind. |
+| `standards` | 3,623 | 4,021 | 19 | 17 | REDESIGN | S2 | substrate/law, standards, policies, judgments | Its "standard" means anything an act is measured against: statutes, regulations, ordinances, court decisions and orders, adopted policies, public commitments. Bob (17 Dec) holds laws, standards, policies and judgments as four constructs, so this module splits four ways; the contract is designed fresh. |
 | `progressions` | 2,248 | 2,753 | 11 | 14 | RESHAPE | S1 | substrate/time | Declared flows and the stages real documents thread through; missing and overdue stages derived on read. |
 | `money` | 1,643 | 2,191 | 15 | 13 | RESHAPE | S1 | substrate/money | Money facts with their axes; refuses sums across axes. The table-heavy construct that proves the contract beside time. |
 | `money-checks` | 1,026 | 1,336 | 4 | 8 | RESHAPE | S1 | substrate/money | Checks that raise questions, never verdicts. |
@@ -687,21 +505,22 @@ Importers and imports count other modules, from the actual import statements. Si
 2. **Declared bias.** In the first spine, in wave 6 with publication.
 3. **File safety.** Crucial from the first beta member. Moved to wave 2 with the scanner, as part of the capture boundary.
 4. **One authority package.** Agreed.
+5. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
 ### Leaning, not yet firm
 
-5. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
+6. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
 ### Open
 
-6. **Storage and scale.** Still the largest kernel decision. Bob says design discussion for small, mid-sized and enterprise use is recorded in canon documents. A search of `docs/architecture/` for Iceberg, sharding, multiple Durable Objects and enterprise scale found one relevant line: a community's structure "fits one Durable Object's SQLite (10 GB)" (`BIO_Capability_Ladders_v0_1.md`, line 378). A pointer to the document is needed. The substrate tier raises the stakes: traversal joins across constructs, so the store contract must make cross-construct reads cheap without letting one construct read another's tables.
-7. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
-8. **Policies, standards and judgments.** In the old tree these are kinds of one object, the standard. Bob lists them as separate constructs. One package with kinds, or three packages?
-9. **`standards` in the substrate.** Moved out of the Action layer here, on the reasoning that a standard exists before any action. To confirm.
-10. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system, including membership, publication and the scheduler. Bob's notes use it for the substrate bodies. This map says "substrate construct" for the second sense; a settled name is needed before the specs are written.
-11. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
-12. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
-13. **The cross-table SQL count.** An estimate. Measure it with a parser before the store and construct contracts are fixed.
+7. **Storage and scale.** Still the largest kernel decision. Bob says design discussion for small, mid-sized and enterprise use is recorded in canon documents. A search of `docs/architecture/` for Iceberg, sharding, multiple Durable Objects and enterprise scale found one relevant line: a community's structure "fits one Durable Object's SQLite (10 GB)" (`BIO_Capability_Ladders_v0_1.md`, line 378). A pointer to the document is needed. The substrate tier raises the stakes: traversal joins across constructs, so the store contract must make cross-construct reads cheap without letting one construct read another's tables.
+8. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
+9. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard", which now means something narrower. The Action layer's conformance work needs one word for the wider sense. I would use "norm"; Bob's call.
+10. **Regulator and agency judgments.** Whether the old code holds them, or only court decisions. To check when the judgments package's turn comes.
+11. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system, including membership, publication and the scheduler. Bob's notes use it for the substrate bodies. This map says "substrate construct" for the second sense; a settled name is needed before the specs are written.
+12. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
+13. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
+14. **The cross-table SQL count.** An estimate. Measure it with a parser before the store and construct contracts are fixed.
 
 ## 7. What I did not examine
 
@@ -709,4 +528,4 @@ Importers and imports count other modules, from the actual import statements. Si
 - The `process4` and `neoprocess` repositories.
 - The contents of the fixtures and the measurement files.
 - Whether old tests pass in full: three modules were run (497 of 498 passed, on Node 22 rather than the pinned 26).
-- The code of the substrate modules. For this revision I read the stated purpose of 18 modules in `build/requirements/`, the construct table in `BIO_System_Design.md` section 3, and the import statements of `publication`, `docket` and `public-read`. Nothing else in the old tree was opened.
+- The code of the substrate modules. For the second revision I read the stated purpose of 18 modules in `build/requirements/`, the construct table in `BIO_System_Design.md` section 3, and the import statements of `publication`, `docket` and `public-read`. Nothing else in the old tree was opened.

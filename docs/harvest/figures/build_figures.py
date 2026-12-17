@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Draws the harvest map's figures as SVG. Run: python3 build_figures.py
+One colour per tier, used the same way in every figure."""
+import os, html
+OUT = os.path.dirname(os.path.abspath(__file__))
+INK, GREY, LINE, PANEL, RULE = '#191919', '#5f5f5f', '#4a4a4a', '#f7f7f5', '#dcdcd8'
+TIER = {  # fill, stroke
+    'found': ('#f0f0ee', '#8a8a86'), 'kernel': ('#e1edfc', '#257de0'),
+    'sub': ('#fdeadc', '#e0651f'), 'slice': ('#d9f4ee', '#009c7e'),
+    'edge': ('#ebe7fb', '#6a4ce2'), 'plain': ('#ffffff', '#a9a9a5'),
+}
+FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
+SIZE = {'b': (14, 700, INK, 18), 'n': (13, 400, INK, 17), 's': (11.5, 400, GREY, 15), 'h': (15, 700, INK, 20)}
+
+class Fig:
+    def __init__(s, name, w, h, title):
+        s.name, s.w, s.h, s.title, s.e = name, w, h, title, []
+    def raw(s, x): s.e.append(x)
+    def text(s, x, y, t, size=13, anchor='middle', weight=400, fill=INK, italic=False, rot=None):
+        tr = f' transform="rotate({rot} {x} {y})"' if rot is not None else ''
+        st = ' font-style="italic"' if italic else ''
+        s.raw(f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" fill="{fill}" text-anchor="{anchor}"{st}{tr}>{html.escape(t)}</text>')
+    def lines(s, cx, cy, lines, anchor='middle'):
+        """lines: list of (text, style); block centred on cy."""
+        total = sum(SIZE[k][3] for _, k in lines)
+        y = cy - total / 2
+        for t, k in lines:
+            size, wt, fill, lh = SIZE[k]
+            s.text(cx, y + lh * 0.75, t, size, anchor, wt, fill)
+            y += lh
+    def box(s, x, y, w, h, lines, tier='plain', r=8, sw=1.5):
+        f, st = TIER[tier]
+        s.raw(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{f}" stroke="{st}" stroke-width="{sw}"/>')
+        if isinstance(lines, str): lines = [(lines, 'n')]
+        s.lines(x + w / 2, y + h / 2, lines)
+    def panel(s, x, y, w, h, title=None, fill=PANEL, stroke=RULE, tsize=14):
+        s.raw(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="{fill}" stroke="{stroke}"/>')
+        if title: s.text(x + 16, y + 26, title, tsize, 'start', 700)
+    def arrow(s, pts, dash=False, head=True):
+        d = 'M' + ' L'.join(f'{x} {y}' for x, y in pts)
+        da = ' stroke-dasharray="5 4"' if dash else ''
+        me = ' marker-end="url(#ah)"' if head else ''
+        s.raw(f'<path d="{d}" fill="none" stroke="{LINE}" stroke-width="1.5"{da}{me}/>')
+    def badge(s, x, y, n):
+        s.raw(f'<circle cx="{x}" cy="{y}" r="11" fill="{INK}" stroke="#fff" stroke-width="2"/>')
+        s.text(x, y + 4.5, str(n), 12.5, 'middle', 700, '#fff')
+    def pill(s, cx, cy, t, w):
+        s.raw(f'<rect x="{cx - w / 2}" y="{cy - 11}" width="{w}" height="22" rx="11" fill="#fff" stroke="{LINE}"/>')
+        s.text(cx, cy + 4, t, 11.5)
+    def save(s):
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {s.w} {s.h}" width="{s.w}" height="{s.h}" '
+               f'role="img" font-family="{FONT}"><title>{html.escape(s.title)}</title>'
+               f'<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+               f'<path d="M0 0 L10 5 L0 10 z" fill="{LINE}"/></marker></defs>'
+               f'<rect width="{s.w}" height="{s.h}" rx="10" fill="#ffffff" stroke="{RULE}"/>' + ''.join(s.e) + '</svg>\n')
+        open(os.path.join(OUT, s.name + '.svg'), 'w').write(svg)
+
+def key(f, x, y, tiers):
+    names = {'found': 'Foundations', 'kernel': 'Kernel', 'sub': 'Substrate', 'slice': 'Slices', 'edge': 'Edges'}
+    for t in tiers:
+        fl, st = TIER[t]
+        f.raw(f'<rect x="{x}" y="{y - 10}" width="14" height="14" rx="3" fill="{fl}" stroke="{st}" stroke-width="1.5"/>')
+        f.text(x + 20, y + 2, names[t], 11.5, 'start', 400, GREY)
+        x += 34 + len(names[t]) * 6.6
+
+# ---------------------------------------------------------------- 1 couplings
+f = Fig('fig-1-couplings', 960, 500, 'The four hidden couplings today, and the inversion that removes each')
+f.panel(16, 16, 456, 468, 'Today: four couplings the folders do not show')
+f.panel(488, 16, 456, 468, 'Target: each one turned round')
+# today
+f.box(144, 66, 200, 44, [('Module tests', 'b')])
+f.box(94, 170, 300, 50, [('Central registries', 'b'), ('ops, capabilities, feed, the test world', 's')])
+f.box(94, 280, 300, 44, [('178 modules', 'b')])
+f.box(38, 400, 196, 60, [('One shared database', 'b'), ('624 tables', 's')])
+f.box(254, 400, 196, 60, [('Interface word list', 'b'), ('34K lines', 's')])
+f.arrow([(244, 110), (244, 168)], dash=True); f.badge(244, 138, 4)
+f.lines(262, 139, [('boot the whole product', 'n'), ('154 test files start a Worker', 's')], 'start')
+f.arrow([(244, 220), (244, 278)]); f.badge(244, 248, 3)
+f.lines(262, 249, [('import most of the product', 'n'), ('in order to list it', 's')], 'start')
+f.arrow([(136, 324), (136, 398)]); f.badge(136, 360, 1)
+f.lines(154, 361, [('query tables they', 'n'), ('do not own: 77 modules', 's')], 'start')
+f.arrow([(352, 324), (352, 398)]); f.badge(352, 360, 2)
+f.lines(370, 361, [('import it:', 'n'), ('137 of 141', 's')], 'start')
+# target
+f.box(508, 66, 200, 44, [("A package's own tests", 'b')])
+f.box(724, 66, 200, 50, [('Edge', 'b'), ('words, composition root', 's')], 'edge')
+f.box(591, 220, 250, 50, [('A package', 'b'), ('returns codes, never words', 's')], 'slice')
+f.box(566, 394, 300, 60, [('Kernel contracts', 'b'), ('store, record, ops, construct', 's')], 'kernel')
+f.arrow([(630, 110), (630, 218)]); f.badge(630, 164, 4)
+f.lines(614, 165, [('run alone,', 'n'), ('on a small test kit', 's')], 'end')
+f.arrow([(802, 116), (802, 218)]); f.badge(802, 166, 2)
+f.lines(820, 167, [('binds words', 'n'), ('to the codes', 's')], 'start')
+f.arrow([(650, 270), (650, 392)]); f.badge(650, 330, 1)
+f.lines(634, 331, [('its own tables only,', 'n'), ('through the store contract', 's')], 'end')
+f.arrow([(782, 270), (782, 392)]); f.badge(782, 330, 3)
+f.lines(800, 331, [('registers its ops,', 'n'), ('checks and kinds', 's')], 'start')
+f.save()
+
+# ---------------------------------------------------------------- 2 chain
+f = Fig('fig-2-chain', 960, 440, "The chain from documents to actions, and the substrate constructs meaning is held in")
+steps = [('Documents', ['intake/capture'], 'slice'), ('Content', ['intake/acquisition', 'content'], 'slice'),
+         ('Meaning', ['the substrate'], 'sub'), ('Understanding', ['traverse', 'find'], 'slice'),
+         ('Investigations', ['inquiry'], 'slice'), ('Cases', ['publication', 'bias'], 'slice'), ('Actions', ['action'], 'slice')]
+w, g, x0, y0, h = 118, 17, 16, 52, 78
+f.text(x0, 34, 'Each step rests on the one to its left', 13, 'start', 400, GREY)
+cx = {}
+for i, (n, subs, t) in enumerate(steps):
+    x = x0 + i * (w + g); cx[n] = x + w / 2
+    f.box(x, y0, w, h, [(n, 'b')] + [(s_, 's') for s_ in subs], t)
+    if i: f.arrow([(x - g + 2, y0 + h / 2), (x - 2, y0 + h / 2)])
+by = 196
+f.panel(16, by, 928, 228, 'Substrate constructs: the bodies of knowledge an investigation traverses', TIER['sub'][0], TIER['sub'][1])
+f.arrow([(cx['Meaning'], y0 + h), (cx['Meaning'], by - 2)]); f.text(cx['Meaning'] - 10, 168, 'is held in', 12, 'end', 400, GREY)
+f.arrow([(cx['Understanding'], by), (cx['Understanding'], y0 + h + 2)]); f.text(cx['Understanding'] + 10, 168, 'comes from traversing', 12, 'start', 400, GREY)
+chips = [('Time', 'events, sequences, deadlines'), ('Money', 'amounts, flows, budgets'), ('Laws and regulations', 'what binds by force of law'),
+         ('Standards', 'building code, fire code'), ('Policies', 'stated principles, promises'),
+         ('Judgments', 'court, regulator, agency'), ('Organisations', 'structures, roles, people'), ('Ties', 'connections between records'),
+         ('Entities', 'who and what is named'), ('Analysis', 'calculations a finding rests on')]
+cw, cg = 170, 11
+for i, (a, b) in enumerate(chips):
+    x = 32 + (i % 5) * (cw + cg); y = by + 44 + (i // 5) * 86
+    f.box(x, y, cw, 70, [(a, 'b'), (b, 's')], 'plain')
+f.save()
+
+# ---------------------------------------------------------------- 3 tiers
+f = Fig('fig-3-tiers', 960, 600, 'The five tiers: imports point down only')
+bands = [('edge', 'Edges', ['Nothing imports them'], ['words', 'interface', 'assistant', 'composition', 'journeys']),
+         ('slice', 'Slices', ['One capability each,', 'end to end'], ['intake', 'content', 'find', 'inquiry', 'bias', 'publication', 'public read', 'action']),
+         ('sub', 'Substrate', ['One package per construct;', 'traverse reads across all'], ['entities', 'ties', 'time', 'money', 'organisations', 'law', 'standards', 'policies', 'judgments', 'analysis', 'traverse']),
+         ('kernel', 'Kernel', ['Small contract packages'], ['grammar', 'store', 'record', 'authority', 'credentials', 'provenance', 'ops', 'construct', 'scheduler', 'instance']),
+         ('found', 'Foundations', ['Pure: no storage,', 'no clock, no words'], ['formats', 'recognisers', 'civil time', 'signatures', 'jurisdictions', 'fleet workers'])]
+y = 20
+f.arrow([(40, 30), (40, 572)]); f.text(26, 300, 'may import: downward only', 12.5, 'middle', 400, GREY, rot=-90)
+for t, name, desc, chips_ in bands:
+    rows = (len(chips_) + 5) // 6; bh = 30 + rows * 40
+    fl, st = TIER[t]
+    f.raw(f'<rect x="64" y="{y}" width="880" height="{bh}" rx="12" fill="{fl}" stroke="{st}" stroke-width="1.5"/>')
+    f.lines(84, y + bh / 2, [(name, 'h')] + [(d, 's') for d in desc], 'start')
+    for i, c in enumerate(chips_):
+        x = 268 + (i % 6) * 111; cy_ = y + 15 + (i // 6) * 40
+        f.raw(f'<rect x="{x}" y="{cy_}" width="103" height="32" rx="6" fill="#fff" stroke="{st}"/>')
+        f.text(x + 51.5, cy_ + 20.5, c, 12.5)
+    y += bh + 14
+f.save()
+
+# ---------------------------------------------------------------- 4 construct contract
+f = Fig('fig-4-construct-contract', 960, 430, 'The construct contract: four things every substrate construct does')
+f.box(24, 70, 170, 76, [('content', 'b'), ('extents and', 's'), ('content addresses', 's')], 'slice')
+f.box(300, 44, 290, 128, [('One construct', 'h'), ('for example, money', 's'), ('', 's'), ('its own tables and document kinds', 'n'), ('its rules and derived reads', 'n')], 'sub')
+f.box(700, 44, 130, 54, [('traverse', 'b'), ('one read across all', 's')], 'sub')
+f.box(700, 118, 130, 54, [('find', 'b'), ('the index', 's')], 'slice')
+f.box(868, 81, 72, 54, [('inquiry', 'b')], 'slice')
+f.box(300, 268, 136, 56, [('kernel/construct', 'b'), ('the registry', 's')], 'kernel')
+f.box(454, 268, 136, 56, [('kernel/record', 'b'), ('the write path', 's')], 'kernel')
+f.arrow([(298, 108), (196, 108)]); f.badge(247, 108, 1)
+f.arrow([(368, 172), (368, 266)]); f.badge(368, 220, 2)
+f.arrow([(522, 172), (522, 266)]); f.badge(522, 220, 3)
+f.arrow([(590, 108), (644, 108)], head=False); f.arrow([(644, 108), (698, 74)]); f.arrow([(644, 108), (698, 142)]); f.badge(620, 108, 4)
+f.arrow([(830, 72), (866, 96)]); f.arrow([(830, 144), (866, 120)])
+f.panel(24, 200, 250, 206, 'Every construct must', '#fff')
+for i, (a, b) in enumerate([('Cite content', 'for every record, with a grade'), ('Register its kinds', 'records and relationships'),
+                            ('Use the one write path', 'and contribute its checks'), ('Publish typed reads', 'for traversal and for find')]):
+    yy = 252 + i * 40; f.badge(48, yy, i + 1)
+    f.lines(68, yy, [(a, 'b'), (b, 's')], 'start')
+f.panel(620, 236, 320, 112, 'What this buys', '#fff')
+f.lines(636, 304, [('A new construct is a new package.', 'n'), ('Nothing in the kernel, in traverse', 'n'), ('or in find changes to admit it.', 'n')], 'start')
+key(f, 300, 392, ['kernel', 'sub', 'slice'])
+f.save()
+
+# ---------------------------------------------------------------- 5 two clients
+f = Fig('fig-5-two-clients', 960, 470, 'The interface and the assistant are two clients of the same ops')
+f.box(212, 24, 176, 44, [('A member', 'b')])
+f.box(80, 124, 200, 56, [('Interface', 'b'), ('complete without AI', 's')], 'edge')
+f.box(320, 124, 200, 56, [('Assistant', 'b'), ('optional, any provider', 's')], 'edge')
+f.box(580, 124, 150, 56, [('A stranger', 'b'), ('through public read', 's')])
+f.box(770, 124, 150, 56, [('Scheduler', 'b'), ('the one alarm', 's')], 'kernel')
+f.arrow([(270, 68), (200, 122)]); f.text(206, 96, 'uses', 12, 'end', 400, GREY)
+f.arrow([(330, 68), (400, 122)], dash=True); f.text(394, 96, 'asks, one click away', 12, 'start', 400, GREY)
+f.raw(f'<rect x="60" y="262" width="880" height="84" rx="12" fill="{TIER["kernel"][0]}" stroke="{TIER["kernel"][1]}" stroke-width="1.5"/>')
+f.lines(80, 304, [('kernel/ops', 'h')], 'start')
+f.box(200, 280, 400, 48, [('Admission', 'b'), ('may this class of caller call this op, with this authority?', 's')])
+f.box(650, 280, 270, 48, [('Dispatch', 'b'), ('one answer shape, refusal codes', 's')])
+f.arrow([(600, 304), (648, 304)])
+for x, lab, wd in [(180, 'member', 70), (420, 'AI, under a member', 136), (655, 'public', 62), (845, 'system', 64)]:
+    f.arrow([(x, 180), (x, 260)]); f.pill(x, 220, lab, wd)
+f.arrow([(500, 346), (500, 388)])
+f.box(60, 390, 880, 50, [('Ops declared by slices and constructs', 'b'), ('the same ops for every caller: no private path for the interface, none for the assistant', 's')], 'slice')
+f.save()
+
+# ---------------------------------------------------------------- 6 intake
+f = Fig('fig-6-intake', 960, 400, 'The intake package: capture, then acquisition; nothing unscanned enters the record')
+f.box(20, 112, 124, 70, [('A source', 'b'), ('fetch or upload;', 's'), ('more routes later', 's')])
+f.panel(168, 56, 444, 150, 'Capture: evidentiary transfer')
+f.panel(632, 56, 232, 150, 'Acquisition: parsing')
+f.box(182, 112, 128, 70, [('Held', 'b'), ('outside the record', 's')], 'slice')
+f.box(326, 112, 128, 70, [('File safety', 'b'), ('scanner worker', 's')], 'slice')
+f.box(474, 112, 124, 70, [('Receipt', 'b'), ('hash, store,', 's'), ('timestamp', 's')], 'slice')
+f.box(644, 112, 100, 70, [('Read', 'b'), ('formats, PDF,', 's'), ('OCR ladder', 's')], 'slice')
+f.box(754, 112, 100, 70, [('Readings', 'b'), ('with method', 's'), ('and grade', 's')], 'slice')
+f.box(880, 122, 64, 50, [('content', 'b')], 'slice')
+for a, b in [(144, 180), (310, 324), (454, 472), (598, 642), (744, 752), (854, 878)]:
+    f.arrow([(a + 1, 147), (b, 147)])
+f.raw(f'<path d="M464 36 L464 356" stroke="{INK}" stroke-width="1.5" stroke-dasharray="6 5" fill="none"/>')
+f.text(456, 44, 'outside the record', 12, 'end', 400, GREY); f.text(472, 44, 'inside the record', 12, 'start', 700)
+f.text(464, 378, 'Only a document that passes the scan crosses this line', 12.5, 'middle', 400, GREY)
+f.arrow([(390, 182), (390, 278)]); f.text(380, 246, 'fails', 12, 'end', 400, GREY)
+f.box(300, 280, 150, 50, [('Refused', 'b'), ('reason recorded', 's')])
+f.arrow([(536, 182), (536, 278)])
+f.box(476, 280, 150, 50, [('kernel/provenance', 'b'), ('the register', 's')], 'kernel')
+key(f, 700, 310, ['kernel', 'slice'])
+f.save()
+
+# ---------------------------------------------------------------- 7 build order
+f = Fig('fig-7-build-order', 960, 420, 'Build order: the first spine, the interface that grows beside it, and what follows')
+f.text(16, 34, 'The first spine', 15, 'start', 700); f.text(134, 34, 'built left to right; old source lines each wave draws on', 12, 'start', 400, GREY)
+spine = [('0', ['Foundations'], '9K', 'found'), ('1', ['Kernel'], '76K', 'kernel'), ('2', ['Capture and', 'file safety'], '25K', 'slice'),
+         ('3', ['Acquisition', 'and content'], '46K', 'slice'), ('4', ['Find, entities,', 'ties'], '19K', 'slice'), ('S1', ['Time, money,', 'traverse'], '10K', 'sub'),
+         ('5', ['Inquiry'], '24K', 'slice'), ('6', ['Publication', 'and bias'], '32K', 'slice')]
+w, g, x0 = 103, 15, 16
+for i, (tag, nm, k, t) in enumerate(spine):
+    x = x0 + i * (w + g)
+    f.box(x, 52, w, 96, [(tag, 'h')] + [(n, 'n') for n in nm] + [(k + ' lines', 's')], t)
+    if i: f.arrow([(x - g + 1, 100), (x - 1, 100)])
+x1 = x0 + w + g
+f.box(x1, 164, 944 - x1 - (960 - (x0 + 8 * w + 7 * g)) + 16, 44, [('7  ·  Interface shell, feed and journeys', 'b'), ('grows with every wave  ·  20K lines', 's')], 'edge')
+f.raw(f'<path d="M16 240 L944 240" stroke="{RULE}" stroke-width="1.5"/>')
+f.text(16, 272, 'After the spine', 15, 'start', 700); f.text(134, 272, 'each named with what it needs first', 12, 'start', 400, GREY)
+after = [(16, 330, 'S2', ['Organisations, law, standards,', 'policies, judgments, analysis'], '26K lines · needs S1', 'sub'),
+         (364, 180, 'Assistant', ['the second client', 'of every op'], '31K lines · needs 6', 'edge'),
+         (562, 180, 'Action', ['plans, filings,', 'escalation'], '34K lines · needs 6 and S2', 'slice'),
+         (760, 184, 'Distribution', ['installer, releases,', 'fleet'], '10K lines · needs 6', 'edge')]
+for x, ww, tag, nm, k, t in after:
+    f.box(x, 290, ww, 100, [(tag, 'h')] + [(n, 'n') for n in nm] + [(k, 's')], t)
+f.save()
+
+# ---------------------------------------------------------------- 8 modes
+MODES = [('LIFT', 'move nearly as is', 60625, 32), ('RESHAPE', 'keep the code, redraw the boundary', 134976, 47),
+         ('REDESIGN', 'new contract, old code as reference', 66367, 18), ('REBUILD', 're-specify and build fresh', 32608, 9),
+         ('DEFER', 'after the first spine', 125324, 66), ('DROP', 'do not carry', 15603, 6)]
+f = Fig('fig-8-modes', 960, 330, 'Old source lines by harvest mode')
+bx, bw = 348, 424
+for v in (0, 50000, 100000, 150000):
+    x = bx + v / 150000 * bw
+    f.raw(f'<path d="M{x} 40 L{x} 286" stroke="{RULE if v else "#a9a9a5"}" stroke-width="1"/>')
+    f.text(x, 306, f'{v // 1000}K' if v else '0', 11.5, 'middle', 400, GREY)
+f.text(bx + bw / 2, 322, 'old source lines', 11.5, 'middle', 400, GREY)
+for i, (m, gl, v, n) in enumerate(MODES):
+    y = 48 + i * 40; L = v / 150000 * bw
+    f.text(24, y + 16, m, 13.5, 'start', 700); f.text(122, y + 16, gl, 12, 'start', 400, GREY)
+    f.raw(f'<path d="M{bx} {y} h{L - 4} a4 4 0 0 1 4 4 v14 a4 4 0 0 1 -4 4 h-{L - 4} z" fill="#257de0"/>')
+    f.text(bx + L + 8, y + 15, f'{v:,}', 12.5, 'start', 700); f.text(bx + L + 8 + len(f'{v:,}') * 7.6 + 4, y + 15, f'in {n} modules', 12, 'start', 400, GREY)
+f.save()
+print('ok')
