@@ -85,7 +85,7 @@ f.lines(370, 361, [('import it:', 'n'), ('137 of 141', 's')], 'start')
 f.box(508, 66, 200, 44, [("A package's own tests", 'b')])
 f.box(724, 66, 200, 50, [('Edge', 'b'), ('words, composition root', 's')], 'edge')
 f.box(591, 220, 250, 50, [('A package', 'b'), ('returns codes, never words', 's')], 'slice')
-f.box(566, 394, 300, 60, [('Kernel contracts', 'b'), ('store, record, ops, construct', 's')], 'kernel')
+f.box(566, 394, 300, 60, [('Kernel contracts', 'b'), ('store, record, ops, dimension', 's')], 'kernel')
 f.arrow([(630, 110), (630, 218)]); f.badge(630, 164, 4)
 f.lines(614, 165, [('run alone,', 'n'), ('on a small test kit', 's')], 'end')
 f.arrow([(802, 116), (802, 218)]); f.badge(802, 166, 2)
@@ -97,7 +97,7 @@ f.lines(800, 331, [('registers its ops,', 'n'), ('checks and kinds', 's')], 'sta
 f.save()
 
 # ---------------------------------------------------------------- 2 chain
-f = Fig('fig-2-chain', 960, 440, "The chain from documents to actions, and the substrate constructs meaning is held in")
+f = Fig('fig-2-chain', 960, 440, "The chain from documents to actions, and the dimensions meaning is held in")
 steps = [('Documents', ['intake/capture'], 'slice'), ('Content', ['intake/acquisition', 'content'], 'slice'),
          ('Meaning', ['the substrate'], 'sub'), ('Understanding', ['data, reasoning,', 'experience'], 'slice'),
          ('Investigations', ['inquiry'], 'slice'), ('Cases', ['publication', 'bias'], 'slice'), ('Actions', ['action'], 'slice')]
@@ -109,7 +109,7 @@ for i, (n, subs, t) in enumerate(steps):
     f.box(x, y0, w, h, [(n, 'b')] + [(s_, 's') for s_ in subs], t)
     if i: f.arrow([(x - g + 2, y0 + h / 2), (x - 2, y0 + h / 2)])
 by = 196
-f.panel(16, by, 928, 228, 'Substrate constructs: the bodies of knowledge an investigation traverses', TIER['sub'][0], TIER['sub'][1])
+f.panel(16, by, 928, 228, 'Dimensions: the bodies of knowledge an investigation traverses', TIER['sub'][0], TIER['sub'][1])
 f.arrow([(cx['Meaning'], y0 + h), (cx['Meaning'], by - 2)]); f.text(cx['Meaning'] - 10, 168, 'is held in', 12, 'end', 400, GREY)
 f.arrow([(cx['Understanding'], by), (cx['Understanding'], y0 + h + 2)]); f.text(cx['Understanding'] + 10, 168, 'comes from traversing', 12, 'start', 400, GREY)
 chips = [('Time', 'events, sequences, deadlines'), ('Money', 'amounts, flows, budgets'), ('Laws and regulations', 'what binds by force of law'),
@@ -126,8 +126,8 @@ f.save()
 f = Fig('fig-3-tiers', 960, 600, 'The five tiers: imports point down only')
 bands = [('edge', 'Edges', ['Nothing imports them'], ['words', 'interface', 'composition', 'journeys']),
          ('slice', 'Slices', ['One capability each,', 'end to end'], ['intake', 'content', 'find', 'inquiry', 'bias', 'publication', 'public read', 'action', 'assistant']),
-         ('sub', 'Substrate', ['One package per construct;', 'traverse reads across all'], ['entities', 'ties', 'time', 'money', 'organisations', 'norms', 'law', 'standards', 'policies', 'judgments', 'analysis', 'traverse']),
-         ('kernel', 'Kernel', ['Small contract packages'], ['grammar', 'store', 'record', 'authority', 'credentials', 'provenance', 'ops', 'work', 'construct', 'scheduler', 'instance']),
+         ('sub', 'Substrate', ['One package per dimension;', 'traverse reads across all'], ['entities', 'ties', 'time', 'money', 'organisations', 'norms', 'law', 'standards', 'policies', 'judgments', 'analysis', 'traverse']),
+         ('kernel', 'Kernel', ['Small contract packages'], ['grammar', 'store', 'record', 'authority', 'credentials', 'provenance', 'ops', 'work', 'dimension', 'scheduler', 'instance']),
          ('found', 'Foundations', ['Pure: no storage,', 'no clock, no words'], ['formats', 'recognisers', 'civil time', 'signatures', 'jurisdictions', 'fleet workers'])]
 y = 20
 f.arrow([(40, 30), (40, 572)]); f.text(26, 300, 'may import: downward only', 12.5, 'middle', 400, GREY, rot=-90)
@@ -143,27 +143,27 @@ for t, name, desc, chips_ in bands:
     y += bh + 14
 f.save()
 
-# ---------------------------------------------------------------- 4 construct contract
-f = Fig('fig-4-construct-contract', 960, 430, 'The construct contract: four things every substrate construct does')
+# ---------------------------------------------------------------- 4 dimension contract
+f = Fig('fig-4-dimension-contract', 960, 430, 'The dimension contract: four things every dimension does')
 f.box(24, 70, 170, 76, [('content', 'b'), ('extents and', 's'), ('content addresses', 's')], 'slice')
-f.box(300, 44, 290, 128, [('One construct', 'h'), ('for example, money', 's'), ('', 's'), ('its own tables and document kinds', 'n'), ('its rules and derived reads', 'n')], 'sub')
+f.box(300, 44, 290, 128, [('One dimension', 'h'), ('for example, money', 's'), ('', 's'), ('its own tables and document kinds', 'n'), ('its rules and derived reads', 'n')], 'sub')
 f.box(700, 44, 130, 54, [('traverse', 'b'), ('one read across all', 's')], 'sub')
 f.box(700, 118, 130, 54, [('find', 'b'), ('the index', 's')], 'slice')
 f.box(868, 81, 72, 54, [('inquiry', 'b')], 'slice')
-f.box(300, 268, 136, 56, [('kernel/construct', 'b'), ('the registry', 's')], 'kernel')
+f.box(300, 268, 136, 56, [('kernel/dimension', 'b'), ('the registry', 's')], 'kernel')
 f.box(454, 268, 136, 56, [('kernel/record', 'b'), ('the write path', 's')], 'kernel')
 f.arrow([(298, 108), (196, 108)]); f.badge(247, 108, 1)
 f.arrow([(368, 172), (368, 266)]); f.badge(368, 220, 2)
 f.arrow([(522, 172), (522, 266)]); f.badge(522, 220, 3)
 f.arrow([(590, 108), (644, 108)], head=False); f.arrow([(644, 108), (698, 74)]); f.arrow([(644, 108), (698, 142)]); f.badge(620, 108, 4)
 f.arrow([(830, 72), (866, 96)]); f.arrow([(830, 144), (866, 120)])
-f.panel(24, 200, 250, 206, 'Every construct must', '#fff')
+f.panel(24, 200, 250, 206, 'Every dimension must', '#fff')
 for i, (a, b) in enumerate([('Cite content', 'for every record, with a grade'), ('Register its kinds', 'records and relationships'),
                             ('Use the one write path', 'and contribute its checks'), ('Publish typed reads', 'for traversal and for find')]):
     yy = 252 + i * 40; f.badge(48, yy, i + 1)
     f.lines(68, yy, [(a, 'b'), (b, 's')], 'start')
 f.panel(620, 236, 320, 112, 'What this buys', '#fff')
-f.lines(636, 304, [('A new construct is a new package.', 'n'), ('Nothing in the kernel, in traverse', 'n'), ('or in find changes to admit it.', 'n')], 'start')
+f.lines(636, 304, [('A new dimension is a new package.', 'n'), ('Nothing in the kernel, in traverse', 'n'), ('or in find changes to admit it.', 'n')], 'start')
 key(f, 300, 392, ['kernel', 'sub', 'slice'])
 f.save()
 
@@ -184,7 +184,7 @@ f.arrow([(600, 304), (648, 304)])
 for x, lab, wd in [(180, 'member', 70), (420, 'assistant: propose only', 150), (655, 'public', 62), (845, 'system', 64)]:
     f.arrow([(x, 180), (x, 260)]); f.pill(x, 220, lab, wd)
 f.arrow([(500, 346), (500, 388)])
-f.box(60, 390, 880, 50, [('Ops declared by slices and constructs', 'b'), ('one set of ops and no private path; the assistant reaches only those that look or propose, never one that accepts', 's')], 'slice')
+f.box(60, 390, 880, 50, [('Ops declared by slices and dimensions', 'b'), ('one set of ops and no private path; the assistant reaches only those that look or propose, never one that accepts', 's')], 'slice')
 f.save()
 
 # ---------------------------------------------------------------- 6 intake
@@ -229,7 +229,7 @@ f.box(16, 290, 456, 84, [('S2', 'h'), ('Organisations, norms, law, standards, po
 f.box(488, 290, 456, 84, [('U', 'h'), ('Understanding: hypotheses, contradictions, re-evaluation, intent', 'n'), ('11K lines  ·  needs S1 and 5', 's')], 'slice')
 for x, tag, d, k, t in [(16, 'Assistant', 'looks and proposes, on every surface', '31K lines  ·  needs 6', 'slice'), (332, 'Action', 'plans, filings, escalation', '34K lines  ·  needs 6 and S2', 'slice'), (648, 'Distribution', 'installer, releases, fleet', '10K lines  ·  needs 6', 'edge')]:
     f.box(x, 390, 296, 76, [(tag, 'b'), (d, 'n'), (k, 's')], t)
-f.text(16, 496, 'S2 and U can be built side by side once S1 has fixed the construct contract. About 374K old source lines are drawn on before the beta; about 46K wait until after.', 12, 'start', 400, GREY)
+f.text(16, 496, 'S2 and U can be built side by side once S1 has fixed the dimension contract. About 374K old source lines are drawn on before the beta; about 46K wait until after.', 12, 'start', 400, GREY)
 f.save()
 
 # ---------------------------------------------------------------- 9 work routing
@@ -281,7 +281,7 @@ f.box(20, 196, 124, 64, [('The door', 'b'), ('the Worker', 's')], 'edge')
 f.box(206, 150, 230, 156, [('Head', 'h'), ('who is asking, what they', 's'), ('may see; ids; the list of', 's'), ('bundles and their projects;', 's'), ('feed; schedule', 's')], 'kernel')
 f.arrow([(144, 228), (204, 228)]); f.badge(174, 228, 1)
 sc = [(24, 'Corpus', ['captures, text, readings, content, the text index', 'group-wide; the bulk of the record'], 'slice'),
-      (118, 'Meaning', ['constructs, norms, questions and findings', 'group-wide'], 'sub'),
+      (118, 'Meaning', ['dimensions, norms, questions and findings', 'group-wide'], 'sub'),
       (212, 'Project', ['one per project: stances, working material,', 'drafts, plans, determinations'], 'slice'),
       (306, 'Published', ['signed editions, pinned by hash, read-only;', 'the public door reads only this'], 'plain')]
 f.arrow([(436, 228), (500, 228)], head=False); f.badge(468, 228, 2)

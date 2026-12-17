@@ -31,13 +31,13 @@ So a split by project would move the small data into many objects, leave the lar
 
 **Figure 11. Five scopes of the record, and the path a call takes through them.**
 
-![A call enters at the door, the Worker, and goes first to the head, which says who is asking and what they may see, and holds ids, the list of bundles and their projects, the feed and the schedule. The call then goes to the scope that owns the data, carrying that answer: the corpus, holding captures, text, readings, content and the text index, group-wide and the bulk of the record; meaning, holding constructs, norms, questions and findings, group-wide; a project scope, one per project, holding stances, working material, drafts, plans and determinations; or published, holding signed editions pinned by hash and read-only, which is all the public door reads. File bytes and bulk tables are in R2. No transaction spans two scopes. At level 1 all five scopes are in one object; at level 2 each has its own object, with one per project; at level 3 corpus and meaning split further.](figures/fig-11-scopes.svg)
+![A call enters at the door, the Worker, and goes first to the head, which says who is asking and what they may see, and holds ids, the list of bundles and their projects, the feed and the schedule. The call then goes to the scope that owns the data, carrying that answer: the corpus, holding captures, text, readings, content and the text index, group-wide and the bulk of the record; meaning, holding dimensions, norms, questions and findings, group-wide; a project scope, one per project, holding stances, working material, drafts, plans and determinations; or published, holding signed editions pinned by hash and read-only, which is all the public door reads. File bytes and bulk tables are in R2. No transaction spans two scopes. At level 1 all five scopes are in one object; at level 2 each has its own object, with one per project; at level 3 corpus and meaning split further.](figures/fig-11-scopes.svg)
 
 | Scope | Holds | Why it is its own scope | Old tables |
 |---|---|---|---|
 | **Head** | Members, participation and sight; the list of bundles with their type, project and state; the id ledger; settings; the schedule; AI spend; the members' feed | Every call needs it first. It is small and must be fast | `project_participants`, `project_sight`, the heads of `bundles`, `minted_ids`, `ai_usage` |
 | **Corpus** | Receipts, held files and their history, extracted text, readings, content, and the full-text index | It is the bulk. It grows with capture, not with project work, and it is append-only | `register`, `captured_locators`, `files`, `history`, `capture_text`, `readings`, `content` |
-| **Meaning** | The substrate constructs, norms, and the questions and findings that projects share | Group-wide, cross-referenced, and where traversal happens | `entities`, `resolutions`, `connections`, `events`, `money_facts`, `standards`, `duties`, `lines`, the inquiry tables |
+| **Meaning** | The dimensions, norms, and the questions and findings that projects share | Group-wide, cross-referenced, and where traversal happens | `entities`, `resolutions`, `connections`, `events`, `money_facts`, `standards`, `duties`, `lines`, the inquiry tables |
 | **Project** | One per project: its stance on each question, working material, milestones, drafts, plans, workbooks, determinations | Private to its participants, small, and busy while a project is active | the `inv_*` tables, `case_drafts`, `plans`, `workbook_*`, the determination and escalation tables |
 | **Published** | Signed editions, pinned by hash, read-only | The public door reads only this. Keeping it apart means an unauthenticated caller never touches the working record | the `published_*` tables |
 
@@ -49,7 +49,7 @@ A sixth place, R2, holds file bytes and any bulk tables, as the storage assessme
 |---|---|---|---|---|---|
 | Level 1, Team | one object holds all five | | | | |
 | Level 2, Organization | its own object | its own object | its own object | one object per project | its own object |
-| Level 3, Coalition | its own object, reads cached | split further, by intake period or by digest | split further, by construct | one object per project | its own object |
+| Level 3, Coalition | its own object, reads cached | split further, by intake period or by digest | split further, by dimension | one object per project | its own object |
 
 The corpus is the scope that outgrows one object first, and it is the easiest to split again: captures are immutable and keyed by digest, so shards never need to agree with each other about anything.
 

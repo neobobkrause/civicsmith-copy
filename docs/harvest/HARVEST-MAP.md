@@ -5,7 +5,7 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 **What changed in this revision**
 
 - A **substrate tier** is added between content and understanding. It holds the bodies of knowledge an investigation traverses (time, money, law, organisations, ties and others). The earlier map deferred most of them; 19 modules move out of "later" into two new waves, S1 and S2.
-- A **construct contract** joins the kernel, so that every substrate construct has one shape.
+- A **dimension contract** joins the kernel, so that every dimension has one shape.
 - **File safety** moves into the capture wave, as part of the capture boundary.
 - **Capture and acquisition** become two halves of one intake package, named in Bob's sense.
 - The **assistant** stays after the spine in build order, but the kernel's op contract now carries the requirement that the interface and an assistant are two clients of the same ops.
@@ -15,7 +15,7 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 
 **Third revision, 17 December, after Bob's notes on standards and policies**
 
-- **Standards** and **policies** are constructs of their own, beside laws and judgments. The old `standards` module covers all four under one word, so it now splits four ways and its mode changes from RESHAPE to REDESIGN.
+- **Standards** and **policies** are dimensions of their own, beside laws and judgments. The old `standards` module covers all four under one word, so it now splits four ways and its mode changes from RESHAPE to REDESIGN.
 - The eight figures are redrawn as SVG files in `figures/`, with one colour per tier throughout. `figures/build_figures.py` regenerates them.
 
 **Fourth revision, 17 December, after Bob's notes on tables and on the assistant**
@@ -29,7 +29,7 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 - **Cross-table SQL is measured**, not estimated. The headline holds, and nearly all of it is read-only and concentrated on a few kernel tables. Report and scripts are in `measurements/cross-table-sql/`.
 - **Storage and scale: the design exists.** Bob's October rulings set three service levels and a record split across objects. It was in `build/`, which the handoff had classed as history.
 - **File safety: the old code captures first and scans afterwards.** Figure 6 is redrawn to a receipt-first shape with a gate before use.
-- **Laws, standards, policies, judgments: the canon already rules them separate constructs**, and about four fifths of the `standards` module is one shared core. The packaging proposal changes accordingly.
+- **Laws, standards, policies, judgments: the canon already rules them separate dimensions**, and about four fifths of the `standards` module is one shared core. The packaging proposal changes accordingly.
 - **The assistant: only account transition is built.** Provider neutrality and the catalogue are designed in a plan folder; routing between a member and an AI does not exist.
 
 **Sixth revision, 17 December: Bob's decisions on the fifth, and a storage assessment**
@@ -41,7 +41,7 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 **Seventh revision, 17 December: understanding, the beta, and more decisions**
 
 - **Understanding is defined** in Bob's words: the combined substrate of data, reasoning and experience on which members, with an optional AI, make judgments. A new wave U brings hypotheses, contradictions, re-evaluation and intent out of "later".
-- **Every construct is in before the beta.** S2 and U are now "before the beta", not "after the spine". Figure 7 is redrawn.
+- **Every dimension is in before the beta.** S2 and U are now "before the beta", not "after the spine". Figure 7 is redrawn.
 - **Corpus export joins the first spine**, in wave 6.
 - "Norm" is the word for anything conduct is measured against.
 - Storage: the SQLite starting position is accepted; background search and dependence on a Cloudflare product at levels 2 and 3 are both accepted.
@@ -58,6 +58,7 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 - **The assistant and action are in the beta.** Figure 7 is redrawn.
 - **Commits in the owning scope** are favoured for the write path.
 - **Measurement is disciplined:** justified, surgically scaled, and done only when the result is a unique and valued input to a material decision. The measurements proposed earlier are re-examined against that.
+- **"Dimension" replaces "substrate construct"** throughout these documents and figures, at Bob's word. The kernel package is `kernel/dimension`. Earlier revision notes above have been reworded to match. "Construct" now means only the canon's 17 major parts of the system.
 
 ## 1. What the measurements say
 
@@ -120,18 +121,18 @@ Bob's statement of what rests on what:
 
 > Actions are based on cases. Cases are based on investigations. Investigations are based on understanding. Understanding comes from meaning. Meaning comes from content. Content comes from documents.
 
-The constructs (time, money, law and the rest) are the primary source substrate of meaning, and understanding comes from traversing them.
+The dimensions (time, money, law and the rest) are the primary source substrate of meaning, and understanding comes from traversing them.
 
-**Figure 2. Bob's chain, and the substrate constructs meaning is held in.** The small print under each step names the packages that carry it.
+**Figure 2. Bob's chain, and the dimensions meaning is held in.** The small print under each step names the packages that carry it.
 
-![A chain of seven steps: documents, content, meaning, understanding, investigations, cases, actions. Meaning is held in ten substrate constructs: time, money, laws and regulations, standards, policies, judgments, organisations, ties, entities and analysis. Understanding, which is data, reasoning and experience brought together, comes from traversing them.](figures/fig-2-chain.svg)
+![A chain of seven steps: documents, content, meaning, understanding, investigations, cases, actions. Meaning is held in ten dimensions: time, money, laws and regulations, standards, policies, judgments, organisations, ties, entities and analysis. Understanding, which is data, reasoning and experience brought together, comes from traversing them.](figures/fig-2-chain.svg)
 
 | Step in the chain | Packages in this map | Waves |
 |---|---|---|
 | Documents | `intake/capture` (transfer, file safety, provenance receipts) | 2 |
 | Content | `intake/acquisition` (the reading ladder), `slice/content` | 3 |
-| Meaning | the substrate constructs | 4, S1, S2 |
-| Understanding | the constructs, `substrate/traverse`, `slice/find`, `slice/understanding` | 4, S1, S2, U |
+| Meaning | the dimensions | 4, S1, S2 |
+| Understanding | the dimensions, `substrate/traverse`, `slice/find`, `slice/understanding` | 4, S1, S2, U |
 | Investigations | `slice/inquiry` | 5 |
 | Cases | `slice/publication`, `slice/bias`, `slice/public-read` | 6 |
 | Actions | `slice/action` | action |
@@ -144,7 +145,7 @@ So understanding is not one more tier of data above meaning. It is three things 
 
 | Part | What it is | Where it lives in this map |
 |---|---|---|
-| Data | what the record holds about the world, cited and graded | the substrate constructs, content |
+| Data | what the record holds about the world, cited and graded | the dimensions, content |
 | Reasoning | what follows from the data without anyone deciding: paths between things, the weakest link, what was in force, what changed, where the record disagrees with itself | `substrate/traverse`, `slice/find`, strength in `slice/inquiry`, `contradiction`, `reevaluation` |
 | Experience | what people bring and the record keeps so it is not lost: hunches, leads, looks that found nothing, the declared lens | `hypotheses`, the leads and absences in `observation-log`, `slice/bias`, `intent`'s discovery loop |
 
@@ -163,7 +164,7 @@ One point to confirm: the old `inquiry` module stands for Bob's "investigations"
 
 ![Five stacked tiers, imports pointing down only: edges, slices, substrate, kernel, foundations, each with its packages.](figures/fig-3-tiers.svg)
 
-**Foundations.** Pure packages that take bytes or values and return results. No storage, no clock, no words. Formats, recognisers, civil time, calculation, signatures, jurisdiction profiles, and the fleet workers. These are not Bob's constructs: a construct has tables, sources and record types of its own; a foundation has none.
+**Foundations.** Pure packages that take bytes or values and return results. No storage, no clock, no words. Formats, recognisers, civil time, calculation, signatures, jurisdiction profiles, and the fleet workers. These are not Bob's dimensions: a dimension has tables, sources and record types of its own; a foundation has none.
 
 **Kernel.** Several small packages, not one:
 
@@ -176,16 +177,16 @@ One point to confirm: the old `inquiry` module stands for Bob's "investigations"
 | `kernel/credentials` | sessions, passwords, signer keys | `credentials` |
 | `kernel/provenance` | the register and receipts | `provenance` |
 | `kernel/ops` | how a package declares an act: which classes of caller may call it, its grade, its answer shape, its refusal codes; admission and dispatch | `op-declarations`, `op-capabilities`, `op-grades`, `admission`, `answer-envelope`, `store-door`, `store-request`, `control-plane` |
-| `kernel/construct` | what a substrate construct declares: its record and relationship kinds, how its records cite and grade, what it publishes for traversal and for find | `connection-grammar` |
+| `kernel/dimension` | what a dimension declares: its record and relationship kinds, how its records cite and grade, what it publishes for traversal and for find | `connection-grammar` |
 | `kernel/work` | how a package asks for looking to be done (find, pursue, extract, check) by a member or by the assistant; an assistant's result is a proposal a member's act decides; authored acts are never routed | new; the old tree has no router (`steps` records who did a step but does not choose) |
 | `kernel/scheduler` | one alarm, consumers register | `scheduler` |
 | `kernel/instance` | which group, which profiles | `instance-setup` |
 
-**Substrate.** One package per construct. Each owns its tables and its document kinds, derives its records from content with a citation and a grade, and publishes typed reads as functions. Its tables are private unless it declares one exposed. `substrate/traverse` is the one read across all of them.
+**Substrate.** One package per dimension. Each owns its tables and its document kinds, derives its records from content with a citation and a grade, and publishes typed reads as functions. Its tables are private unless it declares one exposed. `substrate/traverse` is the one read across all of them.
 
-| Bob's construct | Package | Old modules | Wave |
+| Bob's dimension | Package | Old modules | Wave |
 |---|---|---|---|
-| (the axis every construct hangs on) | `substrate/entities` | `entities` | 4 |
+| (the axis every dimension hangs on) | `substrate/entities` | `entities` | 4 |
 | Ties | `substrate/ties` | `connections`, `id-spaces`; people's ties are held in `lines` today | 4, S2 |
 | Time | `substrate/time` | `events`, `progressions`, `local-facts`; engine in `civil-time` | S1 |
 | Money | `substrate/money` | `money`, `money-checks`, `budget-doctypes` | S1 |
@@ -204,7 +205,7 @@ One point to confirm: the old `inquiry` module stands for Bob's "investigations"
 
 The old tree has one module for all of this, `standards`, and uses "standard" for anything a government act is measured against: statute, regulation, ordinance, court decision, adopted policy, public commitment. That is a wider sense than Bob's, and it hides the distinction that matters most to a case. My reading of what separates the four is where the binding force comes from:
 
-| Construct | Binds because | A departure from it is |
+| Dimension | Binds because | A departure from it is |
 |---|---|---|
 | Laws and regulations | a legislature or rule-making body enacted it | unlawful |
 | Judgments | a court, regulator or agency ordered or decided it | a breach of an order, or contrary to precedent |
@@ -213,7 +214,7 @@ The old tree has one module for all of this, `standards`, and uses "standard" fo
 
 **What the old code and canon hold** (read 17 December; evidence in section 7's sources):
 
-- **The canon already rules this.** The Capability Ladders hold policies and standards as constructs apart from law and courts (its section 6C), kept in one `standards` module for convenience. Bob's four constructs match the canon; the code never split them.
+- **The canon already rules this.** The Capability Ladders hold policies and standards as dimensions apart from law and courts (its section 6C), kept in one `standards` module for convenience. Bob's four dimensions match the canon; the code never split them.
 - **Technical standards are built.** There is a seventh kind, `standard`, with designation and edition, adoption by a body (by reference, voluntary, by accreditation) and an `incorporates` relation from a law to a code. The canon's examples include building and fire codes.
 - **Binding is computed, never stored.** `bindsAt` answers, for a body on a date, `binds`, `benchmark` or `undetermined`, by following adoptions, incorporations and impositions. `conformance` already refuses to call a departure from a non-binding standard a violation; it reads "below the benchmark".
 - **A policy binds the body that issued it.** So my table's last row needs care: a body departing from its own policy can be found noncompliant with that policy, which is still not the same as acting unlawfully.
@@ -224,15 +225,15 @@ The old tree has one module for all of this, `standards`, and uses "standard" fo
 
 - One package, `substrate/norms`, owns the shared shape and its storage, and answers the kind-blind questions the 27 consumers ask.
 - Four thin packages, `law`, `standards`, `policies` and `judgments`, each register their kinds with it and own what is particular to them: amendment and codification for law; editions, adoption and access for standards; mandatory and discretionary force, sight and release for policies; links, treatments and standing for judgments, plus the new regulator and agency work.
-- To a member and in a case these are four constructs. To the code that measures conduct they are one interface.
+- To a member and in a case these are four dimensions. To the code that measures conduct they are one interface.
 
-The cross-construct links (`incorporates`, a court's `requires`, a policy that `implements` a law) and `bindsAt`, which walks all of them, are the reason the core must be shared.
+The cross-dimension links (`incorporates`, a court's `requires`, a policy that `implements` a law) and `bindsAt`, which walks all of them, are the reason the core must be shared.
 
-**The seed of this tier.** The old tree already holds it. `connection-grammar` is a registry where each owner of a relationship kind registers, and `explore` is "the one read across every owner of a relationship", each hop cited and graded, the weakest hop governing. That is Bob's traversal, built once. The construct contract widens that registration from relationship kinds to everything a construct declares.
+**The seed of this tier.** The old tree already holds it. `connection-grammar` is a registry where each owner of a relationship kind registers, and `explore` is "the one read across every owner of a relationship", each hop cited and graded, the weakest hop governing. That is Bob's traversal, built once. The dimension contract widens that registration from relationship kinds to everything a dimension declares.
 
-**Figure 4. The construct contract: four things every substrate construct does.**
+**Figure 4. The dimension contract: four things every dimension does.**
 
-![One construct cites content, registers its kinds with kernel/construct, writes through kernel/record, and publishes typed reads to traverse and find, which inquiry uses.](figures/fig-4-construct-contract.svg)
+![One dimension cites content, registers its kinds with kernel/dimension, writes through kernel/record, and publishes typed reads to traverse and find, which inquiry uses.](figures/fig-4-dimension-contract.svg)
 
 **Slices.** Each is one capability end to end: its tables, its rules, its ops, its feed items and its screens. A slice imports kernel contracts, foundations and what the substrate publishes, and other slices only through what they publish.
 
@@ -315,7 +316,7 @@ This is a constraint on `kernel/ops` from the first contract, not a feature adde
 
 **Figure 5. One set of ops; the assistant is a narrower class of caller.**
 
-![A member uses the interface and may ask the assistant. The interface, the assistant, a stranger and the scheduler each reach kernel/ops as a class of caller, the assistant's class being limited to looking and proposing; admission then dispatch lead to the same ops declared by slices and constructs.](figures/fig-5-two-clients.svg)
+![A member uses the interface and may ask the assistant. The interface, the assistant, a stranger and the scheduler each reach kernel/ops as a class of caller, the assistant's class being limited to looking and proposing; admission then dispatch lead to the same ops declared by slices and dimensions.](figures/fig-5-two-clients.svg)
 
 The canon's rules become admission rules on the assistant's caller class, stated once in the kernel and enforced by refusal, because "a skill is instructions; a fence is code": it holds no op that accepts; it never attests or ratifies, and an attested act is delivered only by a person's own signed-in session; it requests a capture and never performs one; it never travels on a member's token. `PRINCIPLES.md` section 3 has the full set.
 
@@ -410,7 +411,7 @@ The design work Bob referred to exists. It is not in `docs/architecture/`; it is
 - Only conclusions and findings supported by evidence through sound reasoning go into a work product. Narrative enters only as declared bias, and bias is kept out of what a published case and its action options rest on. This is a gate, and it is meant to be one.
 - Grades and strength are computed from evidence, by reasoning the record can show. No caller of any class, member or machine, has an op that sets one. A hunch or a bias is held, labelled, and never counted as support.
 - Every capture is kept as evidence at once and never altered. Nothing captured is read, searched, cited or published before it has a scan verdict.
-- A construct is added by writing a package that meets the construct contract. No kernel or traversal change.
+- A dimension is added by writing a package that meets the dimension contract. No kernel or traversal change.
 - A size budget per package, with the split made when it is reached.
 - A measurement is made only when its result is a unique and valued input to a material decision, its time and cost are justified, and it is scaled to answer that question and no more (Bob, 17 December). Each proposed measurement names the decision it informs.
 
@@ -431,25 +432,25 @@ The substrate modules moved in this revision are marked RESHAPE as a default. I 
 
 Waves 0 to 7 with S1 are a proposed first spine. A group can install nothing yet, but a member can sign in, capture a document safely, read it, find it, hold what it says about time and money, traverse that, ask a question that rests on it, publish a signed case, with its declared bias, that a stranger can verify, and leave with a verifiable copy of the record.
 
-**What the beta holds** (Bob, 17 December): every construct, because the full set is central to reaching viable conclusions in an inquiry; and the assistant and action. So S2, U, the assistant and action are not later work; they are the second half of the road to the beta. I have assumed distribution is in as well, since a group cannot join a beta it cannot install; Bob to confirm.
+**What the beta holds** (Bob, 17 December): every dimension, because the full set is central to reaching viable conclusions in an inquiry; and the assistant and action. So S2, U, the assistant and action are not later work; they are the second half of the road to the beta. I have assumed distribution is in as well, since a group cannot join a beta it cannot install; Bob to confirm.
 
 That puts about 374K of the old tree's 435K source lines in play before the beta, and leaves about 46K for after it (monitoring, following, case import, network notices and similar). The assistant and action modules keep the mode DEFER in section 4 only because none has been examined yet; each gets a real mode when its turn comes.
 
-The sequencing choice among the constructs, agreed by Bob on 17 December as the left column below: time and money before inquiry, the rest between inquiry and the beta. The tradeoffs were:
+The sequencing choice among the dimensions, agreed by Bob on 17 December as the left column below: time and money before inquiry, the rest between inquiry and the beta. The tradeoffs were:
 
-| | Two constructs before inquiry, the rest after (proposed) | Every construct before inquiry |
+| | Two dimensions before inquiry, the rest after (proposed) | Every dimension before inquiry |
 |---|---|---|
-| The construct contract | Proven on two unlike constructs, then frozen; the rest are written once against a stable contract | Each construct written while the contract is still moving; a change is paid for once per construct |
+| The dimension contract | Proven on two unlike dimensions, then frozen; the rest are written once against a stable contract | Each dimension written while the contract is still moving; a change is paid for once per dimension |
 | Inquiry's assumptions | Risk that inquiry, strength or the screens assume something only time and money happen to share | Inquiry sees the full variety from the start |
 | First end-to-end walk | Early: every tier is exercised before most of the code is written | Late: about 36K more lines of old source to bring over before anything runs end to end |
-| Parallel work | After S1 the remaining constructs are independent packages and can be built side by side | Little to parallelise until the contract settles |
+| Parallel work | After S1 the remaining dimensions are independent packages and can be built side by side | Little to parallelise until the contract settles |
 | Beta date | Same: everything is in before the beta either way | Same |
 
-I recommend the left column, with one safeguard against its risk: before S1 is declared done, each remaining construct's contract is written out on paper and checked against the construct contract, so that anything time and money do not exercise (adoption and binding in norms, identity claims in organisations) is found before inquiry is built. Time is mostly derivation over an engine and money is table-heavy with its own document kinds, which is why those two.
+I recommend the left column, with one safeguard against its risk: before S1 is declared done, each remaining dimension's contract is written out on paper and checked against the dimension contract, so that anything time and money do not exercise (adoption and binding in norms, identity claims in organisations) is found before inquiry is built. Time is mostly derivation over an engine and money is table-heavy with its own document kinds, which is why those two.
 
 **Figure 7. Build order to the beta.** Line counts are the old source each wave draws on.
 
-![The first spine runs through waves 0, 1, 2, 3, 4, S1, 5 and 6, with wave 7, the interface, growing beside waves 1 to 6. Before the beta come S2, the remaining constructs; U, understanding; the assistant; action; and distribution. S2 and U can be built in parallel once S1 has fixed the construct contract.](figures/fig-7-build-order.svg)
+![The first spine runs through waves 0, 1, 2, 3, 4, S1, 5 and 6, with wave 7, the interface, growing beside waves 1 to 6. Before the beta come S2, the remaining dimensions; U, understanding; the assistant; action; and distribution. S2 and U can be built in parallel once S1 has fixed the dimension contract.](figures/fig-7-build-order.svg)
 
 **Figure 8. Old source lines by mode.** The exact figures are in the table below.
 
@@ -472,15 +473,15 @@ I recommend the left column, with one safeguard against its risk: before S1 is d
 | Wave | What | Modules | Old source lines | Old test lines |
 |---|---|---:|---:|---:|
 | 0 | Foundations that need nothing | 5 | 9,453 | 13,016 |
-| 1 | Kernel, with the construct contract | 21 | 76,292 | 101,880 |
+| 1 | Kernel, with the dimension contract | 21 | 76,292 | 101,880 |
 | 2 | Capture: evidentiary transfer, with file safety | 9 | 24,728 | 44,436 |
 | 3 | Acquisition (parsing) and content | 16 | 45,615 | 62,980 |
 | 4 | Find, entities and ties | 6 | 19,431 | 26,794 |
-| S1 | Substrate, first two constructs: time and money, plus traversal | 6 | 9,968 | 11,774 |
+| S1 | Substrate, first two dimensions: time and money, plus traversal | 6 | 9,968 | 11,774 |
 | 5 | Inquiry slice | 8 | 23,762 | 38,856 |
 | 6 | Publication slice, with declared bias | 12 | 32,775 | 59,445 |
 | 7 | Interface shell, feed, journeys (grows with each slice) | 7 | 20,334 | 36,507 |
-| S2 | Substrate, remaining constructs: organisations, norms, law, standards, policies, judgments, analysis | 13 | 25,788 | 23,515 |
+| S2 | Substrate, remaining dimensions: organisations, norms, law, standards, policies, judgments, analysis | 13 | 25,788 | 23,515 |
 | U | Understanding: hypotheses, contradictions, re-evaluation, intent | 4 | 10,711 | 14,985 |
 | dist | Distribution | 4 | 10,452 | 17,349 |
 | assistant | Assistant and AI runs | 16 | 30,562 | 49,001 |
@@ -503,7 +504,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | `jurisdictions` | 3,853 | 5,341 | 40 | 2 | LIFT | 0 | found/jurisdictions | Profiles as data plus validator. |
 | `civil-time` | 1,514 | 1,294 | 44 | 2 | LIFT | 0 | found/civil-time | Pure engine. |
 | `calc-grammar` | 1,441 | 1,083 | 15 | 3 | LIFT | S2 | found/calc | Pure engine; comes with calculations. |
-| `connection-grammar` | 709 | 957 | 18 | 3 | REDESIGN | 1 | kernel/construct | Registry where each owner of a relationship kind registers. The seed of the construct contract: widen it from "relationship kinds" to everything a construct declares. |
+| `connection-grammar` | 709 | 957 | 18 | 3 | REDESIGN | 1 | kernel/dimension | Registry where each owner of a relationship kind registers. The seed of the dimension contract: widen it from "relationship kinds" to everything a dimension declares. |
 | `test-support` | 3,634 | 2,640 | 0 | 1 | DROP | - | - | Replace with a small test kit per package. Carry the ZIP writer only if a reader test needs it. |
 | `runtime-limits` | 561 | 1,094 | 36 | 1 | LIFT | 0 | found/runtime-limits | CPU and byte accounting a Worker cannot get otherwise. |
 | `signatures` | 917 | 1,901 | 14 | 1 | LIFT | 0 | found/signatures | SSHSIG and timestamp statements. |
@@ -553,7 +554,7 @@ Importers and imports count other modules, from the actual import statements. Si
 | `host-governor` | 464 | 1,351 | 9 | 1 | LIFT | 2 | intake/capture | Small, self-contained pacing. |
 | `provenance` | 3,385 | 5,835 | 43 | 7 | RESHAPE | 1 | kernel/provenance | Trust root: register and receipts. `register` is read directly by 35 other modules and `captured_locators` by 19; decide function or declared exposure. |
 | `attestation` | 603 | 1,122 | 9 | 6 | RESHAPE | 2 | intake/capture | Timestamps and co-archive. |
-| `provenance-routes` | 1,233 | 1,510 | 3 | 6 | DEFER | later | intake/capture | Route reconstruction and assessment. |
+| `provenance-routes` | 1,233 | 1,510 | 3 | 6 | DEFER | later | intake/capture | Route redimensionion and assessment. |
 | `capture-sources` | 2,909 | 3,445 | 7 | 5 | RESHAPE | 2 | intake/capture | Start with direct fetch and upload; Drive, archive and rendered pages follow. |
 | `acquisition` | 4,485 | 10,031 | 13 | 17 | REBUILD | 2 | intake/capture | In the old code this is the fetch act (fetch, hash, store, receipt), not parsing. Rebuild with `capture` as the evidentiary-transfer half of the intake package. |
 | `capture` | 5,027 | 10,597 | 23 | 13 | REBUILD | 2 | intake/capture | See acquisition. 24 tables. |
@@ -574,25 +575,25 @@ Importers and imports count other modules, from the actual import statements. Si
 
 | Module | Src | Tests | Importers | Imports | Mode | Wave | Target | Note |
 |---|---:|---:|---:|---:|---|---|---|---|
-| `entities` | 2,642 | 4,370 | 32 | 11 | RESHAPE | 4 | substrate/entities | The entity axis every construct hangs its records on. Registry and aliases first; bias subject registry later. |
+| `entities` | 2,642 | 4,370 | 32 | 11 | RESHAPE | 4 | substrate/entities | The entity axis every dimension hangs its records on. Registry and aliases first; bias subject registry later. |
 | `events` | 2,828 | 3,080 | 23 | 12 | RESHAPE | S1 | substrate/time | Happenings held apart from the dates documents state; timelines and three-valued sequence. |
 | `lines` | 1,018 | 1,265 | 12 | 11 | RESHAPE | S2 | substrate/organisations | Structure of bodies and offices, who held each post, and people's ties, each dated, cited and graded. |
 | `local-facts` | 1,516 | 1,995 | 13 | 10 | DEFER | later | substrate/time | Member confirmation of local calendar and offices; comes with deadlines. |
 | `connections` | 3,081 | 4,173 | 19 | 12 | RESHAPE | 4 | substrate/ties | Member-recorded connections between records. Needed early because strength rests on the weakest connection. |
 | `observation-log` | 3,128 | 2,352 | 17 | 7 | RESHAPE | 4 | slice/find | Recording that a look found nothing is core doctrine; keep it in the first spine. |
 | `law-relations` | 933 | 1,140 | 2 | 4 | RESHAPE | S2 | substrate/law | How one instrument bears on another: amendment, repeal, incorporation, and later decisions' treatment of a decision. Incorporation is how a standard such as a building code comes to bind. |
-| `standards` | 3,623 | 4,021 | 19 | 17 | REDESIGN | S2 | substrate/law, standards, policies, judgments | Its "standard" means anything an act is measured against: statutes, regulations, ordinances, court decisions and orders, adopted policies, public commitments. Bob (17 Dec) holds laws, standards, policies and judgments as four constructs, so this module splits four ways; the contract is designed fresh. |
+| `standards` | 3,623 | 4,021 | 19 | 17 | REDESIGN | S2 | substrate/law, standards, policies, judgments | Its "standard" means anything an act is measured against: statutes, regulations, ordinances, court decisions and orders, adopted policies, public commitments. Bob (17 Dec) holds laws, standards, policies and judgments as four dimensions, so this module splits four ways; the contract is designed fresh. |
 | `progressions` | 2,248 | 2,753 | 11 | 14 | RESHAPE | S1 | substrate/time | Declared flows and the stages real documents thread through; missing and overdue stages derived on read. |
-| `money` | 1,643 | 2,191 | 15 | 13 | RESHAPE | S1 | substrate/money | Money facts with their axes; refuses sums across axes. The table-heavy construct that proves the contract beside time. |
+| `money` | 1,643 | 2,191 | 15 | 13 | RESHAPE | S1 | substrate/money | Money facts with their axes; refuses sums across axes. The table-heavy dimension that proves the contract beside time. |
 | `money-checks` | 1,026 | 1,336 | 4 | 8 | RESHAPE | S1 | substrate/money | Checks that raise questions, never verdicts. |
 | `duties` | 2,224 | 2,479 | 13 | 18 | RESHAPE | S2 | substrate/law | Obligations, prohibitions and powers: who owes what, to whom, by when, under which authority. |
 | `people` | 2,320 | 2,605 | 9 | 15 | RESHAPE | S2 | substrate/organisations | The people the record is about; never concludes about a person. |
-| `explore` | 1,156 | 1,731 | 2 | 7 | RESHAPE | S1 | substrate/traverse | The one read across every registered owner, each hop cited and graded, the weakest governing. This is the traversal Bob describes; it proves the construct contract. |
+| `explore` | 1,156 | 1,731 | 2 | 7 | RESHAPE | S1 | substrate/traverse | The one read across every registered owner, each hop cited and graded, the weakest governing. This is the traversal Bob describes; it proves the dimension contract. |
 | `bias` | 1,922 | 2,044 | 11 | 6 | RESHAPE | 6 | slice/bias | In the first spine by Bob's decision (16 Dec): undeclared bias is the danger, and a case should not publish without its declared lens. |
 | `query-language` | 3,028 | 2,124 | 3 | 7 | RESHAPE | 4 | slice/find | Grammar and compiler; pure once it stops reading other tables. |
 | `retrieval-browse` | 1,449 | 2,319 | 1 | 13 | DEFER | later | slice/find |  |
 | `retrieval` | 3,177 | 5,763 | 16 | 12 | REBUILD | 4 | slice/find | Reads 22 tables owned by other modules. Rebuild as an index fed by what packages publish. |
-| `calculations` | 4,281 | 5,066 | 10 | 14 | RESHAPE | S2 | substrate/analysis | Numbers a finding can rest on. The canon's ladders name analysis as its own construct. |
+| `calculations` | 4,281 | 5,066 | 10 | 14 | RESHAPE | S2 | substrate/analysis | Numbers a finding can rest on. The canon's ladders name analysis as its own dimension. |
 | `workbooks` | 1,732 | 1,907 | 2 | 8 | RESHAPE | S2 | substrate/analysis | A member's spreadsheet analysis, recomputed by a second engine. |
 
 ### Old layer 6: Inquiry and the assistant
@@ -759,7 +760,7 @@ Importers and imports count other modules, from the actual import statements. Si
 12. **Storage is re-derived with the architecture** (17 December). The October design is an input.
 13. **Storage starting position** (17 December): the record stays in SQLite and scales by splitting across objects; Iceberg or Parquet are additions for bulk data only. See `STORAGE-ASSESSMENT.md`.
 14. **Background search is acceptable** for questions that span a whole large record, and **a level 2 or 3 deployment may depend on a Cloudflare product** that level 1 does not use (17 December).
-15. **Every construct is in before the beta** (17 December).
+15. **Every dimension is in before the beta** (17 December).
 16. **"Norm"** is the word for anything conduct is measured against: a law, a standard, a policy or a judgment (17 December).
 17. **Understanding** is the combined substrate of data, reasoning and experience on which members, with an optional AI, make judgments (17 December).
 18. **Corpus export is in the first spine** (17 December).
@@ -771,31 +772,31 @@ Importers and imports count other modules, from the actual import statements. Si
 24. **The assistant and action are in the beta** (17 December).
 25. **The write path commits in the owning scope** (17 December, "I tend to favor").
 26. **The first exposure cases are decided as the work reaches them,** on the full tradeoffs (17 December).
-27. **Time and money come before inquiry;** the other constructs between inquiry and the beta (17 December).
+27. **Time and money come before inquiry;** the other dimensions between inquiry and the beta (17 December).
 28. **Measurement discipline** (17 December): justified, surgically scaled, and only where the result is a unique and valued input to a material decision.
-29. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
+29. **"Dimension"** is the word for what Bob's notes first called a construct: time, money, organisations, ties, laws, standards, policies, judgments and the like (17 December). "Construct" keeps the canon's sense, the 17 major parts of the system.
+30. **Standards and policies are dimensions of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
 ### Leaning, not yet firm
 
-30. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
+31. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
 ### Settled by reading the old repository (17 December)
 
-31. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
-32. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
-33. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
-34. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
-35. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
+32. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
+33. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
+34. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
+35. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
+36. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
 
 ### Open
 
-36. **A word for Bob's sense of "construct".** Recommended: "dimension", keeping "construct" for the canon's 17 major parts of the system. Bob used it himself in DEC-409: "research on people, events, money, donations, and other dimensions". Awaiting Bob's answer; the map still says "substrate construct".
 37. **Design Requirement 12.** Bob's view is that it may need to evolve to recognise the evidence gate. A proposed wording is in `PRINCIPLES.md` section 5.
 38. **Is distribution in the beta?** Assumed yes.
 39. **How wide a project's default focus is,** and how the step outside it is offered.
 40. **One extra hop per call** at level 2, to the head and then to the owning scope (`SPLIT-DESIGN.md` question 5).
 41. **Does "factored out" mean bias is absent from a published case, or present and set apart?** The canon has ordinary bias disclosed and travelling with the case, and unsupported hunches disqualifying.
-42. **How traverse and find get their speed.** Start with the narrowest option, read functions through each owner's contract. Measure only if the first two constructs show a problem.
+42. **How traverse and find get their speed.** Start with the narrowest option, read functions through each owner's contract. Measure only if the first two dimensions show a problem.
 
 ## 7. What was examined, and what was not
 

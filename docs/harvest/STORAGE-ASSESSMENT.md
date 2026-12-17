@@ -167,7 +167,7 @@ Design the split now, on paper, before the kernel contracts are written. Do not 
 
 **What the pass must decide:**
 
-1. **The unit of splitting.** The October design says "per project". That needs testing against where the bulk is. If captured documents, their text and the substrate constructs are shared by the whole group, as entities and laws naturally are, then splitting by project moves the inquiries and cases but leaves the largest data in one object. The cut may need to be by kind of data (a corpus object, a substrate object, an object per project for working material) and not only by project. I have not checked how the old code scopes captures to projects; that is the first thing to read.
+1. **The unit of splitting.** The October design says "per project". That needs testing against where the bulk is. If captured documents, their text and the dimensions are shared by the whole group, as entities and laws naturally are, then splitting by project moves the inquiries and cases but leaves the largest data in one object. The cut may need to be by kind of data (a corpus object, a substrate object, an object per project for working material) and not only by project. I have not checked how the old code scopes captures to projects; that is the first thing to read.
 2. **A scope for every package:** group-wide, per project, or both. One table, one line per package.
 3. **The rules across scopes:** no transaction spans two scopes; a reference across scopes is by id through the owner's contract; anything that gathers across scopes is a read model fed by the change feed.
 4. **A home for what every call needs:** who is asking, what they may see, the member's feed.
