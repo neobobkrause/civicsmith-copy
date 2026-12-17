@@ -171,7 +171,7 @@ f.save()
 f = Fig('fig-5-two-clients', 960, 470, 'The interface and the assistant are two clients of the same ops')
 f.box(212, 24, 176, 44, [('A member', 'b')])
 f.box(80, 124, 200, 56, [('Interface', 'b'), ('complete without AI', 's')], 'edge')
-f.box(320, 124, 200, 56, [('Assistant', 'b'), ('optional, any provider', 's')], 'slice')
+f.box(320, 124, 200, 56, [('Assistant', 'b'), ('optional; a named non-member', 's')], 'slice')
 f.box(580, 124, 150, 56, [('A stranger', 'b'), ('through public read', 's')])
 f.box(770, 124, 150, 56, [('Scheduler', 'b'), ('the one alarm', 's')], 'kernel')
 f.arrow([(270, 68), (200, 122)]); f.text(206, 96, 'uses', 12, 'end', 400, GREY)
@@ -181,10 +181,10 @@ f.lines(80, 304, [('kernel/ops', 'h')], 'start')
 f.box(200, 280, 400, 48, [('Admission', 'b'), ('may this class of caller call this op, with this authority?', 's')])
 f.box(650, 280, 270, 48, [('Dispatch', 'b'), ('one answer shape, refusal codes', 's')])
 f.arrow([(600, 304), (648, 304)])
-for x, lab, wd in [(180, 'member', 70), (420, 'AI, under a member', 136), (655, 'public', 62), (845, 'system', 64)]:
+for x, lab, wd in [(180, 'member', 70), (420, 'assistant: propose only', 150), (655, 'public', 62), (845, 'system', 64)]:
     f.arrow([(x, 180), (x, 260)]); f.pill(x, 220, lab, wd)
 f.arrow([(500, 346), (500, 388)])
-f.box(60, 390, 880, 50, [('Ops declared by slices and constructs', 'b'), ('the same ops for every caller: no private path for the interface, none for the assistant', 's')], 'slice')
+f.box(60, 390, 880, 50, [('Ops declared by slices and constructs', 'b'), ('one set of ops and no private path; the assistant reaches only those that look or propose, never one that accepts', 's')], 'slice')
 f.save()
 
 # ---------------------------------------------------------------- 6 intake
@@ -234,28 +234,27 @@ for x, tag, k, t in [(16, 'Assistant', '31K lines  ·  needs 6', 'slice'), (332,
 f.save()
 
 # ---------------------------------------------------------------- 9 work routing
-f = Fig('fig-9-work-routing', 960, 430, 'A package asks for work without knowing whether a member or an AI will do it')
-f.box(24, 96, 170, 84, [('Any package', 'b'), ('needs something done;', 's'), ('never learns who did it', 's')], 'slice')
-f.box(300, 86, 210, 104, [('kernel/work', 'h'), ('the request, the route,', 's'), ('the result', 's')], 'kernel')
-f.arrow([(194, 122), (298, 122)]); f.badge(246, 122, 1)
-f.arrow([(298, 156), (196, 156)], dash=True); f.badge(246, 156, 3)
-f.arrow([(510, 138), (560, 138)], head=False); f.badge(536, 138, 2)
-f.arrow([(560, 138), (560, 62), (618, 62)]); f.arrow([(560, 138), (560, 214), (618, 214)])
-f.box(620, 30, 170, 64, [('Feed and interface', 'b'), ('presented to a member', 's')], 'edge')
-f.box(620, 182, 170, 64, [('Assistant', 'b'), ('handed to an AI', 's')], 'slice')
-f.box(826, 30, 114, 64, [('A member', 'b')])
-f.box(826, 182, 114, 64, [('A provider', 'b'), ('any registered', 's')])
-f.arrow([(790, 62), (824, 62)]); f.arrow([(790, 214), (824, 214)])
-f.text(705, 116, 'always available', 12, 'middle', 400, GREY)
-f.text(705, 268, 'only if enabled, allowed for this kind', 12, 'middle', 400, GREY)
-f.text(705, 284, 'of work, and an account can pay', 12, 'middle', 400, GREY)
-f.panel(24, 222, 486, 184, 'How one request travels', '#fff')
-for i, (a, b) in enumerate([('A package asks for a kind of work', 'it names the work and the shape of the answer'),
-                            ('The router picks a route', 'a member, or an AI acting under a member'),
-                            ('The answer returns the same way either time', 'and the record labels it member work or machine work')]):
-    yy = 276 + i * 44; f.badge(48, yy, i + 1)
-    f.lines(68, yy, [(a, 'b'), (b, 's')], 'start')
-key(f, 620, 392, ['kernel', 'slice', 'edge'])
+f = Fig('fig-9-work-routing', 960, 486, 'Looking may be done by a member or by the assistant; deciding is always a member\'s act')
+f.box(20, 150, 150, 84, [('Any package', 'b'), ('needs looking done:', 's'), ('find, pursue,', 's'), ('extract, check', 's')], 'slice')
+f.box(200, 150, 150, 84, [('kernel/work', 'b'), ('the request', 's'), ('and its route', 's')], 'kernel')
+f.arrow([(170, 192), (198, 192)])
+f.arrow([(350, 192), (376, 192)], head=False)
+f.arrow([(376, 192), (376, 92), (398, 92)]); f.arrow([(376, 192), (376, 292), (398, 292)])
+f.box(400, 60, 180, 64, [('A member looks', 'b'), ('through the interface', 's')], 'edge')
+f.box(400, 260, 180, 64, [('The assistant looks', 'b'), ('in a run a member started', 's')], 'slice')
+f.text(490, 344, 'only if enabled, an account can pay,', 11.5, 'middle', 400, GREY)
+f.text(490, 359, 'and the material is not kept from AI', 11.5, 'middle', 400, GREY)
+f.box(612, 260, 160, 64, [('A proposal', 'b'), ('labelled as the assistant\'s,', 's'), ('held apart from the record', 's')])
+f.arrow([(580, 292), (610, 292)])
+f.raw(f'<rect x="800" y="120" width="142" height="144" rx="8" fill="#fff" stroke="{INK}" stroke-width="2.5"/>')
+f.lines(871, 192, [("A member's act", 'b'), ('decides', 'b'), ('', 's'), ('takes it as proposed,', 's'), ('edits it, or writes', 's'), ('their own', 's')])
+f.arrow([(580, 92), (871, 92), (871, 118)])
+f.arrow([(772, 292), (871, 292), (871, 266)])
+f.panel(20, 384, 922, 86, None, '#fff')
+f.text(36, 412, "The record takes only the member's authored act, and keeps whether they took the proposal, edited it or wrote their own.", 13, 'start', 700)
+f.text(36, 434, 'Never routed to the assistant: a conclusion, a reason, a determination, an attestation, a signature, publication.', 12.5, 'start', 400, INK)
+f.text(36, 454, 'The asking package receives an authored act either way. It can always tell a proposal from an act; it need not know who did the looking.', 12.5, 'start', 400, GREY)
+key(f, 20, 30, ['kernel', 'slice', 'edge'])
 f.save()
 
 # ---------------------------------------------------------------- 10 storage roles
@@ -275,6 +274,29 @@ for name, y, h, cells in rows:
     for (x, _, _, _), c in zip(cols, cells):
         f.box(x, y, 250, h, [(l, 'n') for l in c], 'plain')
 f.raw(f'<path d="M16 182 L944 182" stroke="{RULE}" stroke-width="1.5"/>')
+f.save()
+
+# ---------------------------------------------------------------- 11 scopes
+f = Fig('fig-11-scopes', 960, 540, 'Five scopes of the record, and the path a call takes through them')
+f.box(20, 196, 124, 64, [('The door', 'b'), ('the Worker', 's')], 'edge')
+f.box(206, 150, 230, 156, [('Head', 'h'), ('who is asking, what they', 's'), ('may see; ids; the list of', 's'), ('bundles and their projects;', 's'), ('feed; schedule', 's')], 'kernel')
+f.arrow([(144, 228), (204, 228)]); f.badge(174, 228, 1)
+sc = [(24, 'Corpus', ['captures, text, readings, content, the text index', 'group-wide; the bulk of the record'], 'slice'),
+      (118, 'Meaning', ['constructs, norms, questions and findings', 'group-wide'], 'sub'),
+      (212, 'Project', ['one per project: stances, working material,', 'drafts, plans, determinations'], 'slice'),
+      (306, 'Published', ['signed editions, pinned by hash, read-only;', 'the public door reads only this'], 'plain')]
+f.arrow([(436, 228), (500, 228)], head=False); f.badge(468, 228, 2)
+for y, name, sub, t in sc:
+    f.box(560, y, 380, 78, [(name, 'b')] + [(x, 's') for x in sub], t)
+    f.arrow([(500, 228), (500, y + 39), (558, y + 39)])
+f.box(560, 400, 380, 46, [('R2: file bytes and bulk tables', 'n')], 'found')
+f.panel(20, 330, 500, 116, 'A call', '#fff')
+for i, (a, b) in enumerate([('starts at the head', 'which says who is asking and what they may see'), ('then goes to the scope that owns the data', 'carrying that answer with it')]):
+    yy = 378 + i * 40; f.badge(44, yy, i + 1)
+    f.lines(64, yy, [(a, 'b'), (b, 's')], 'start')
+f.raw(f'<path d="M20 468 L940 468" stroke="{RULE}" stroke-width="1.5"/>')
+f.text(20, 494, 'No transaction spans two scopes. Each scope reports what changed, and the others catch up from that.', 12.5, 'start', 400, INK)
+f.text(20, 516, 'Level 1: all five scopes in one object.   Level 2: an object each, and one per project.   Level 3: corpus and meaning split further.', 12.5, 'start', 400, GREY)
 f.save()
 
 # ---------------------------------------------------------------- 8 modes
