@@ -169,7 +169,16 @@ What the rule asks of the architecture is that an exposed table is a decision, n
 - **Access follows the declaration.** The store grants another package read access only to what an owner has declared, and a build check fails SQL against anything undeclared. The 340 module-and-table pairs in the old tree are the same thing done without a declaration.
 - **Read-only unless argued otherwise.** I would let an exposed table be read by others and written only by its owner, so the one write path and its checks still hold. A case for shared writing would need its own justification.
 
-What counts as a justification is Bob's to set. The cases I would expect to pass are those where a function call per row cannot do the job: a join across many rows for find or traverse, or a bulk read for export. The usual alternatives remain, and each has its own cost: a read function (narrowest, slow for joins), or a consumer-owned read model fed by the change feed (no widening, but the data is held twice).
+The justification is ordinary engineering judgement (Bob, 17 December), weighed on the usual grounds:
+
+| Ground | The question it asks |
+|---|---|
+| Interface fragility | How likely are these columns to change, and how many packages break when they do? |
+| Minimum visible complexity | Does a reader of the contract now have to understand more than a function would have shown them? |
+| Execution performance | Is there a measured cost that a function or a read model cannot remove? |
+| Encapsulation | What rule of the owning package can a reader of the raw table now get wrong or bypass? |
+
+The cases I would expect to pass are those where a function call per row cannot do the job: a join across many rows for find or traverse, or a bulk read for export. The usual alternatives remain, and each has its own cost: a read function (narrowest, slow for joins), or a consumer-owned read model fed by the change feed (no widening, but the data is held twice).
 
 Two things follow whichever way a case is decided:
 
@@ -560,7 +569,7 @@ Importers and imports count other modules, from the actual import statements. Si
 2. **Declared bias.** In the first spine, in wave 6 with publication.
 3. **File safety.** Crucial from the first beta member. Moved to wave 2 with the scanner, as part of the capture boundary.
 4. **One authority package.** Agreed.
-5. **Narrow interfaces; tables private by default** (17 December). A table may be exposed outside its package where that is justified, and the exposure is then part of the interface.
+5. **Narrow interfaces; tables private by default** (17 December). A table may be exposed outside its package where that is justified, and the exposure is then part of the interface. The grounds are the usual ones: interface fragility, minimum visible complexity, execution performance, encapsulation.
 6. **The assistant package has four jobs** (17 December): a provider-neutral interface, a provider catalogue, account transition, and routing of work between a member and an AI.
 7. **Standards and policies are constructs of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
@@ -570,20 +579,19 @@ Importers and imports count other modules, from the actual import statements. Si
 
 ### Open
 
-9. **What justifies exposing a table,** and who approves it. Proposed: declared in the owner's contract with its reason, read-only to others.
 
-10. **Where the routing contract lives.** Proposed here: in the kernel as `kernel/work`, with the assistant registering the AI route. Bob described the functions as the assistant package's. The behaviour is the same; the difference is which way the import points.
-11. **Provider neutrality and the provider catalogue in the old code.** Not found on a light look. To be read properly.
-12. **How traverse and find get their speed.** Three options: read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs, and the first real test of what justifies an exposure.
+9. **Where the routing contract lives.** Proposed here: in the kernel as `kernel/work`, with the assistant registering the AI route. Bob described the functions as the assistant package's. The behaviour is the same; the difference is which way the import points.
+10. **Provider neutrality and the provider catalogue in the old code.** Not found on a light look. To be read properly.
+11. **How traverse and find get their speed.** Three options: read functions per hop, their own read models fed by the change feed, or exposed tables in the constructs. To be measured on the first two constructs, and the first real test of what justifies an exposure.
 
-13. **Storage and scale.** Still the largest kernel decision. Bob says design discussion for small, mid-sized and enterprise use is recorded in canon documents. A search of `docs/architecture/` for Iceberg, sharding, multiple Durable Objects and enterprise scale found one relevant line: a community's structure "fits one Durable Object's SQLite (10 GB)" (`BIO_Capability_Ladders_v0_1.md`, line 378). A pointer to the document is needed. The substrate tier raises the stakes: traversal joins across constructs, so the store contract must make cross-construct reads cheap without letting one construct read another's tables.
-14. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
-15. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard", which now means something narrower. The Action layer's conformance work needs one word for the wider sense. I would use "norm"; Bob's call.
-16. **Regulator and agency judgments.** Whether the old code holds them, or only court decisions. To check when the judgments package's turn comes.
-17. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system, including membership, publication and the scheduler. Bob's notes use it for the substrate bodies. This map says "substrate construct" for the second sense; a settled name is needed before the specs are written.
-18. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
-19. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
-20. **The cross-table SQL count.** An estimate. Measure it with a parser before the store and construct contracts are fixed.
+12. **Storage and scale.** Still the largest kernel decision. Bob says design discussion for small, mid-sized and enterprise use is recorded in canon documents. A search of `docs/architecture/` for Iceberg, sharding, multiple Durable Objects and enterprise scale found one relevant line: a community's structure "fits one Durable Object's SQLite (10 GB)" (`BIO_Capability_Ladders_v0_1.md`, line 378). A pointer to the document is needed. The substrate tier raises the stakes: traversal joins across constructs, so the store contract must make cross-construct reads cheap without letting one construct read another's tables.
+13. **Which constructs come before inquiry.** Proposed: time and money in S1, the rest in S2. And whether S2 must be complete before the first beta.
+14. **A word for all four.** Laws, standards, policies and judgments are each something conduct is measured against. The old tree calls that a "standard", which now means something narrower. The Action layer's conformance work needs one word for the wider sense. I would use "norm"; Bob's call.
+15. **Regulator and agency judgments.** Whether the old code holds them, or only court decisions. To check when the judgments package's turn comes.
+16. **The word "construct".** The canon's System Design uses it for all 17 major parts of the system, including membership, publication and the scheduler. Bob's notes use it for the substrate bodies. This map says "substrate construct" for the second sense; a settled name is needed before the specs are written.
+17. **Understanding.** Whether Bob's "understanding" is traversal and find, or also the old layer of that name (`intent`, `investigation`, `reevaluation`), which is still deferred here.
+18. **Corpus export.** Recommended in the first spine; it is about 1,100 lines and guards a founding principle. Not yet answered.
+19. **The cross-table SQL count.** An estimate. Measure it with a parser before the store and construct contracts are fixed.
 
 ## 7. What I did not examine
 
