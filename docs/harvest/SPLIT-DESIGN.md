@@ -13,7 +13,10 @@ Given after reading this document's first version:
 - **Commits in the owning scope** are favoured for the write path.
 - Bob does not recall the October decisions on what is global and what is per project, so they carry no weight against this.
 
-This confirms the cut by kind of data. It also settles questions 2 and 3 in section 7, and adds one design idea, set out in section 2a: a project is a focus on the record, not a container for part of it.
+- **Confidentiality is a choice.** Civicsmith supports confidential sources and confidential projects, so that a member or a project may keep its work confidential until publication. Existing decisions on confidential sources and secrets stand.
+- **A project is a focus on the record, not a container for part of it.** Agreed by Bob.
+
+This confirms the cut by kind of data and settles questions 2 and 3 in section 7.
 
 ## 1. The finding that changes the plan
 
@@ -61,6 +64,7 @@ The data lives globally. A project owns only what is its own thinking. What a pr
 - **Work happens inside the focus first.** Search, traversal and the assistant's looking start within the project's selection.
 - **The step outside is deliberate and visible.** A member can always widen to the whole record, and the record of the look says that they did. The wider context informs the work without flooding it.
 - **The focus is not a fence.** It decides what is shown first, never what a member is allowed to see. Sight is still decided by the head.
+- **Confidentiality is separate from focus.** A confidential project's material is outside other members' sight until it is published. That is a fence, set by the project's choice, and the head enforces it.
 
 This is where the tension Bob named is managed. It is an interface and search design question more than a storage one, and it should be tuned on real investigations.
 
@@ -134,7 +138,7 @@ No id changes and no record is rewritten. A level 1 copy that was built to these
 ## 7. Questions, and where each stands
 
 1. **Is the cut by kind of data the right starting shape?** Confirmed in direction by Bob: the record global, per-project small.
-2. **Do captured documents belong to the whole group?** Yes, by Bob's intent. The old code's hiding of documents filed under a hidden project is not carried over as it stands. Protection of sources keeps its own rules.
+2. **Do captured documents belong to the whole group?** By default, yes. A confidential project may keep what it files out of others' sight until publication, and confidential sources keep their own rules. So the corpus is one global scope in which each bundle records its project, and the caller's sight is applied on every read, as section 4.2 already provides. An earlier version of this answer said the old code's hiding would not be carried over; that was wrong.
 3. **Where do questions and findings live?** In meaning, with the rest of the global record, through to understanding.
 4. **"Commit, then projections" for the write path.** Favoured by Bob. Still to settle when `kernel/record` is designed: whether any write must stay atomic across scopes. I believe publication does not need it, because an edition pins what it rests on by hash.
 5. **One extra hop per call at level 2,** to the head and then to the owning scope. Open.

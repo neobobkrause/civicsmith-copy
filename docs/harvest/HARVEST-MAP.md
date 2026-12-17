@@ -58,6 +58,8 @@ Written 16 December 2026 from `neobobkrause/civicsmith-copy` at commit `b356b42`
 - **The assistant and action are in the beta.** Figure 7 is redrawn.
 - **Commits in the owning scope** are favoured for the write path.
 - **Measurement is disciplined:** justified, surgically scaled, and done only when the result is a unique and valued input to a material decision. The measurements proposed earlier are re-examined against that.
+- **A published case stands by itself,** on its evidence and reasoning; cases are imported read-only and each finding is confirmed by recreating it; a confidential source is graded as one. All three match the canon. Whether the declared lens appears in a published case is open, because Bob's statement and the canon differ (`PRINCIPLES.md` section 5).
+- **Confidential projects and sources stand.** The record is global by default; confidentiality until publication is a project's or a source-holder's choice.
 - **"Dimension" replaces "substrate construct"** throughout these documents and figures, at Bob's word. The kernel package is `kernel/dimension`. Earlier revision notes above have been reworded to match. "Construct" now means only the canon's 17 major parts of the system.
 
 ## 1. What the measurements say
@@ -363,7 +365,9 @@ For the architecture that means two different things are not to be confused:
 - **Where data lives:** globally, in the corpus and meaning scopes. A project owns its stances, working material, drafts, plans and determinations, and little else.
 - **What a member is looking at:** a project is a focus on the global record. It holds the selection of what bears on its objective, by reference and never by copy, and search, traversal and the assistant work inside that selection first, with the rest of the record one deliberate step away. Stepping outside the focus is always possible and always visible, so that the wider context informs the work without flooding it.
 
-How wide the default focus is, and how the step outside it is offered, is a design question for the interface and for find. It should be tried on real investigations, not settled on paper.
+How wide the default focus is, and how the step outside it is offered, is a design question for the interface and for find. It should be tried on real investigations, not settled on paper. Bob agreed the idea on 17 December.
+
+**Confidentiality is a separate matter from focus.** Civicsmith supports confidential sources and confidential projects, so that work can be kept confidential until publication. Focus decides what a member sees first; confidentiality decides what a member may see at all. The record is global by default, and a project or a source's holder may choose otherwise. Existing decisions on confidential sources and secrets stand.
 
 **Status of what follows** (Bob, 17 December): the October design reflects the storage element as it stood then. The re-architecture changes the workflow's structure, and storage, like every other element, is to be re-derived as that work proceeds. Whether SQLite can carry levels 2 and 3, and what role Iceberg or Parquet might have, is assessed in `STORAGE-ASSESSMENT.md`. Bob accepted its starting position on 17 December: the record stays in SQLite and scales by splitting; Iceberg or Parquet are for bulk data only.
 
@@ -774,29 +778,35 @@ Importers and imports count other modules, from the actual import statements. Si
 26. **The first exposure cases are decided as the work reaches them,** on the full tradeoffs (17 December).
 27. **Time and money come before inquiry;** the other dimensions between inquiry and the beta (17 December).
 28. **Measurement discipline** (17 December): justified, surgically scaled, and only where the result is a unique and valued input to a material decision.
-29. **"Dimension"** is the word for what Bob's notes first called a construct: time, money, organisations, ties, laws, standards, policies, judgments and the like (17 December). "Construct" keeps the canon's sense, the 17 major parts of the system.
-30. **Standards and policies are dimensions of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
+29. **A project is a focus on the record, not a container for part of it** (17 December).
+30. **A published case stands by itself,** like a scientific paper: all its supporting evidence and reasoning are in it (17 December; the canon's complete edition and case file).
+31. **Cases are imported read-only** and can be an evidentiary basis for further work; each finding is confirmed on import (17 December; the canon's "recreating is not endorsing").
+32. **Confidential sources and projects are supported until publication,** and existing decisions on them stand. A confidential source's grade in a published case cannot equal a named source's (17 December; DEC-102, DEC-112, DEC-119).
+33. **"Dimension"** is the word for what Bob's notes first called a construct: time, money, organisations, ties, laws, standards, policies, judgments and the like (17 December). "Construct" keeps the canon's sense, the 17 major parts of the system.
+34. **Standards and policies are dimensions of their own** (17 December), beside laws and judgments, in the substrate. This also settles that `standards` leaves the Action layer.
 
 ### Leaning, not yet firm
 
-31. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
+35. **Capture and acquisition.** Bob can see them packaged together. This map now shows one intake package with two halves named in his sense. I read "together" as one package family with one published contract and two parts inside, because the two halves together draw on about 26K old source lines before the readers and screens, which is past any sensible size budget for a single package.
 
 ### Settled by reading the old repository (17 December)
 
-32. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
-33. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
-34. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
-35. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
-36. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
+36. **The cross-table SQL count.** Measured: 76 modules, 351 read pairs, 1 write pair, 59 tables read from outside. Section 1.
+37. **Provider neutrality and the catalogue.** One Anthropic-shaped seam exists; the catalogue is designed in a plan folder and not built. Section 2, the assistant package.
+38. **Regulator and agency judgments.** Not held in the old code; only court decisions. New work.
+39. **Where the storage and scale design is.** Found, with Bob's October rulings. Section 2, storage and scale.
+40. **How file safety is sequenced.** Capture first, scan afterwards, opening gated only. Section 2, the capture boundary.
 
 ### Open
 
-37. **Design Requirement 12.** Bob's view is that it may need to evolve to recognise the evidence gate. A proposed wording is in `PRINCIPLES.md` section 5.
-38. **Is distribution in the beta?** Assumed yes.
-39. **How wide a project's default focus is,** and how the step outside it is offered.
-40. **One extra hop per call** at level 2, to the head and then to the owning scope (`SPLIT-DESIGN.md` question 5).
-41. **Does "factored out" mean bias is absent from a published case, or present and set apart?** The canon has ordinary bias disclosed and travelling with the case, and unsupported hunches disqualifying.
-42. **How traverse and find get their speed.** Start with the narrowest option, read functions through each owner's contract. Measure only if the first two dimensions show a problem.
+41. **The declared lens in a published case.** Bob's statement of 17 December: bias is not an element of a published case. The canon, by Bob's earlier rulings, clears every hunch before publication, which matches, but stamps the declared bias manifest into the signed case and shows it to the reader (DEC-20, D-84), which does not. `PRINCIPLES.md` section 5 sets the two side by side.
+42. **Is case import in the beta?** `case-import` and `accepted-work` are still deferred until after it. Bob's account of imported cases as an evidentiary basis for further work suggests they may belong before it.
+43. **How wide a project's default focus is,** and how the step outside it is offered. To be tuned on real investigations.
+
+44. **Design Requirement 12.** Bob's view is that it may need to evolve to recognise the evidence gate. A proposed wording is in `PRINCIPLES.md` section 5.
+45. **Is distribution in the beta?** Assumed yes.
+46. **One extra hop per call** at level 2, to the head and then to the owning scope (`SPLIT-DESIGN.md` question 5).
+47. **How traverse and find get their speed.** Start with the narrowest option, read functions through each owner's contract. Measure only if the first two dimensions show a problem.
 
 ## 7. What was examined, and what was not
 

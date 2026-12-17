@@ -125,6 +125,14 @@ Two acts sit beside the roles. The assistant may **request a capture**, which th
 - **A member is told before first use** that questions and the material read go to the provider (D311), and sees an estimate before and the actual cost after.
 - **Anthropic is one provider** of the multi-AI design (Bob, K4421, confirmed 17 December 2026).
 
+### 3.6a Published cases, imports and confidential sources
+
+Restated from the canon (Publication §5) and confirmed by Bob on 17 December:
+
+- **A published case stands by itself,** like a scientific paper. It carries its claims, each finding's chain down to the passages relied on, every document with its fingerprint, what was searched, and the grading method, "so a grade can be recomputed by hand". "Everything a conclusion rests on must be presentable."
+- **Another group may import a case,** into a new read-only project, and it can then be an evidentiary basis for that group's work. On import the system confirms each finding by recreating it from the case file: signatures and fingerprints check, each passage is found where it is said to be, each grade recomputes. A finding is "Recreated", "Recreated in part" or "Did not recreate". "Recreating is not endorsing: it shows the case intact and consistent, not true." The importing group accepts an edition by its own reasoned act.
+- **A confidential source is graded as one.** Bob (17 December): the grade given to a confidential source vouched for by a member or project in a published case cannot be the same as a named source's. The canon already holds this (DEC-112, DEC-119): only the source's identity is withheld, "the grade of that material reflects an unnamed source and those attestations", and a relied-on finding resting on an anonymous member's testimony "cannot be signed without an independent corroborating leg" (DEC-102).
+
 ### 3.7 Hunches and signals
 
 - "Hunches and hypothesis have a place in the system. But they're not treated as facts nor in any way influence findings" (Bob, K1467).
@@ -161,9 +169,16 @@ These are mine to raise and Bob's to settle.
    > All tools are advisory, transparent, and optional. No tool, and no person, has authority to approve or reject a member's work or to gate who takes part. The one gate is the record's own: a work product carries only what its evidence supports through reasoning the record can show, and that check is mechanical, the same for everyone, and open to inspection.
 
    The capture gate agreed earlier is a second gate of a narrower kind, a safety hold on unsafe bytes. It fits the same reading if members, not the scanner, have the last word on releasing a hold, which the old requirements already provide.
-2. **The shared corpus and hidden projects.** Resolved in intent by Bob (17 December): the record is to be as global as it can be, from documents through to understanding, and what is strictly per project is small. The old code hides any bundle that carries a project, with no exception for captured documents; that is contrary to the intent and should not be carried over as it stands. What stays private to a project is its thinking: stances, working material, drafts. Protection of sources is a separate matter with its own rules and is untouched by this.
+2. **The global record and confidentiality.** Bob's direction (17 December) has two parts, and an earlier draft of this item kept only the first. The record is to be as global as it can be. And Civicsmith supports confidential sources and confidential projects, so that a member or a project may choose to keep its work confidential until publication. So the record is global by default, and confidentiality is a choice that a project or a source's holder makes, lasting until publication. The old code's hiding of a bundle that belongs to a hidden project is that choice at work, and it is carried forward, not removed. I had wrongly called it contrary to intent.
 3. **A check that passes before publication.** A drafted case account is published only after every sentence passes a check against its evidence. Under the reading above this is the evidence gate at work, not an exception to anything.
-4. **What "factored out" means for bias.** Bob says bias is factored out of the published case and the action options. The canon has ordinary bias debt disclosed and travelling with the case, and unsupported hunches disqualifying. I read these as the same thing seen from two sides: bias is never counted toward support, and it is shown, set apart, so a reader can weigh it. If Bob means bias is absent from a published case altogether, that is a change to the canon.
+4. **Bias and the published case: Bob's statement of 17 December against his earlier rulings.** Bob's statement: "Bias is a powerful though temporary tool used in support of investigations. Bias is not an element of a published case." A published case, like a scientific paper, stands by itself on its evidence and reasoning.
+
+   The canon, by Bob's own rulings, distinguishes two things (DEC-20; Declared Bias, "Bias debt, and HUNCH DEBT"):
+
+   - **A hunch** is a connection graded ahead of its evidence. It "must be cleared before publication". Nothing in a published case rests on one. Bob's statement matches this exactly.
+   - **The declared lens** is a standing position that frames interpretation. The canon has it disclosed: "a lens a reader can apply or discount for themselves, and it costs the reader nothing to be told." The bias manifest is "stamped into the signed case document and frozen" (D-84), and the complete edition lists "the declared bias" among its contents (Publication §5).
+
+   So on hunches there is no conflict. On the declared lens, the statement and the canon differ: the canon prints it in the case as a disclosure; the statement has it absent. The document itself records that this text has been misread before, by Bob, in the other direction. This needs Bob's word before the publication contract is written: is the declared lens shown in a published case as a disclosure that nothing rests on, or left out altogether?
 
 ## 6. Decided, and still open
 
